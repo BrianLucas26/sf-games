@@ -103,9 +103,8 @@ export function LobbySettings({ gameId }: { gameId: string }) {
       </Field>
 
       <p className="text-xs text-faint">
-        Game size picks which of each card's printed values apply -- a curse that lasts &quot;[S30, M45,
-        L60] minutes&quot; runs 30 in a small game and 45 in a large one, and time bonuses are worth 3-18
-        minutes in a small game and 5-30 in a large one. The first team listed above hides first. If the
+        Game size also scales the cards: a curse that lasts 30 minutes in a small game lasts 45 in a large
+        one, and time bonuses are worth 3-18 minutes in a small game and 5-30 in a large one. The first team listed above hides first. If the
         seek limit runs out, the hiders are credited with the full time.
       </p>
 

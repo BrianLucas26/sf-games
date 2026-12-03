@@ -5,9 +5,9 @@
 // resolveCard() turns a key into the snapshot stored on the hand card when
 // it's drawn (text and numbers resolved for the game size), so editing a
 // content file mid-game never changes a card someone already holds.
-import { HIDE_AND_SEEK_CURSES, resolveCurse } from './hide-and-seek-curses.ts'
-import { HIDE_AND_SEEK_POWERUPS } from './hide-and-seek-powerups.ts'
-import { HIDE_AND_SEEK_TIME_BONUSES, SMALLEST_TIME_BONUS_ID } from './hide-and-seek-time-bonuses.ts'
+import { HIDE_AND_SEEK_CURSES, resolveCurse } from './curses.ts'
+import { HIDE_AND_SEEK_POWERUPS } from './powerups.ts'
+import { HIDE_AND_SEEK_TIME_BONUSES, SMALLEST_TIME_BONUS_ID } from './time-bonuses.ts'
 import {
   sizedValue,
   type CurseClearMode,
@@ -16,7 +16,7 @@ import {
   type PowerupAction,
   type ResolvedCastingCost,
   type ResolvedCurseEffect,
-} from './hide-and-seek-rules.ts'
+} from './rules.ts'
 
 export { SMALLEST_TIME_BONUS_ID }
 

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Button } from '@/components/Button'
 import { TextInput } from '@/components/Field'
-import { formatCost, questionsForSize, type HideAndSeekQuestion } from '../../../../content/hide-and-seek-questions'
+import { formatCost, questionsForSize, type HideAndSeekQuestion } from '../../../../content/hide-and-seek/questions'
 import { askQuestion, type AskConfirmation } from '../api'
 import type { AskLocks } from '../cardRules'
 import { getCurrentLngLat } from '../map/location'

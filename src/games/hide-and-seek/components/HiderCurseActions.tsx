@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button } from '@/components/Button'
 import { formatCountdown, secondsUntil } from '@/lib/time'
-import { HIDE_AND_SEEK_QUESTIONS } from '../../../../content/hide-and-seek-questions'
+import { HIDE_AND_SEEK_QUESTIONS } from '../../../../content/hide-and-seek/questions'
 import { cardAction, peekDeck, type PeekedCard } from '../api'
 import {
   isCurseActive,

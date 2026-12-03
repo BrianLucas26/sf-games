@@ -3,8 +3,8 @@
 // a lock before the server refuses it. The server stays the authority --
 // nothing here is trusted.
 import { formatCountdown } from '@/lib/time'
-import { HIDE_AND_SEEK_QUESTIONS } from '../../../content/hide-and-seek-questions'
-import { KM_PER_MILE } from '../../../content/hide-and-seek-rules'
+import { HIDE_AND_SEEK_QUESTIONS } from '../../../content/hide-and-seek/questions'
+import { KM_PER_MILE } from '../../../content/hide-and-seek/rules'
 import type { AskConfirmation } from './api'
 import {
   isCurseActive,

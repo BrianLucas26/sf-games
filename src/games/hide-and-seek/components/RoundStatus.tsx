@@ -4,7 +4,7 @@ import { formatCountdown, secondsUntil } from '@/lib/time'
 import type { TeamRow } from '@/types/database'
 import { foundAction, startNextRound } from '../api'
 import { liveHideSeconds } from '../clock'
-import { hidingZoneRadiusMiles } from '../../../../content/hide-and-seek-rules'
+import { hidingZoneRadiusMiles } from '../../../../content/hide-and-seek/rules'
 import type { HideAndSeekGameStateRow, HideAndSeekRole, HideAndSeekRoundRow } from '../types'
 
 interface RoundStatusProps {

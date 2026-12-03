@@ -1,31 +1,26 @@
 // Ground truth for Hide and Seek's curse deck, transcribed from the Jet Lag:
 // The Game hide and seek card game (base game + expansion 1). Edit this file
 // directly to add, remove, or reword curses -- pushing to main is the entire
-// deploy step, same convention as content/hide-and-seek-questions.ts.
+// deploy step, same convention as content/hide-and-seek/questions.ts.
 //
 // Each round's deck is these curses plus the time bonuses and power-ups (see
-// content/hide-and-seek-deck.ts). Hiders draw from it whenever they answer a
+// content/hide-and-seek/deck.ts). Hiders draw from it whenever they answer a
 // question and can play a held curse at any time during the round.
 //
-// SIZE-DEPENDENT VALUES are written inline exactly as the cards print them --
-// "[S5, M10, L15]". The printed cards have three sizes; this game has two, and
-// they map to the two SMALLEST printed values:
-//
-//     our 'small' -> the card's S value
-//     our 'large' -> the card's M value   (the printed L value goes unused)
-//
-// So a card that prints "[S5, M10, L15] minutes" runs 5 minutes in a small
-// game and 10 in a large one. A card written from scratch can also use the
-// two-value form "[S5, L10]", which formatSized() accepts just the same.
-// Numbers in the mechanics fields below (`durationMinutes`, minutes inside
-// `cost`/`effect`) follow the same [small, large, unused] convention.
+// SIZE-DEPENDENT VALUES: the game has two sizes, small and large (the lobby's
+// game-size setting). In card text, write a value that differs by size as
+// "[S5, L10]" -- the app swaps in 5 for a small game and 10 for a large one
+// when the card is drawn. A value that's the same for both is just written
+// out. In the mechanics fields below (`durationMinutes`, minutes and
+// distances inside `cost`/`effect`), use a plain number for both sizes or
+// [small, large].
 //
 // EACH CURSE HAS TWO KINDS OF FIELDS:
 //   Text -- `name`, `description`, `castingCost`, `notes`. What players read.
 //   Reword freely: the app never parses it (apart from the size values above).
 //
 //   Mechanics -- what the app actually does (every option is documented in
-//   content/hide-and-seek-rules.ts):
+//   content/hide-and-seek/rules.ts):
 //     - `cost`      how the casting cost is paid. `external` means the players
 //                   do it themselves (a photo, a distance, a physical task)
 //                   and the hiders tick "we've done it"; every other kind is
@@ -50,7 +45,7 @@ import {
   type ResolvedCastingCost,
   type ResolvedCurseEffect,
   type Sized,
-} from './hide-and-seek-rules.ts'
+} from './rules.ts'
 
 export interface HideAndSeekCurse {
   id: string
@@ -138,7 +133,7 @@ export const HIDE_AND_SEEK_CURSES: HideAndSeekCurse[] = [
     id: 'bird-guide',
     name: 'Curse of the Bird Guide',
     expansion: 'base',
-    description: `You have one chance to film a bird for as long as possible, up to [S5, M10, L15] minutes straight. If, at any point, the bird leaves the frame, your timer is stopped. The seekers must then film a bird for the same amount of time or longer before asking another question.`,
+    description: `You have one chance to film a bird for as long as possible, up to [S5, L10] minutes straight. If, at any point, the bird leaves the frame, your timer is stopped. The seekers must then film a bird for the same amount of time or longer before asking another question.`,
     castingCost: `Film a bird.`,
     notes: `The bird must be in frame from the moment the video starts. It is considered "in frame" so long as there is any recognizable portion of the bird on camera. The seekers have unlimited attempts to accomplish this.`,
     clear: 'task',
@@ -151,8 +146,8 @@ export const HIDE_AND_SEEK_CURSES: HideAndSeekCurse[] = [
     id: 'blind-wanderer',
     name: 'Curse of the Blind Wanderer',
     expansion: 'expansion-1',
-    description: `Seekers must ask their next question at least [S1, M3, L10]mi [S2, M5, L15]km from where they are right now.`,
-    castingCost: `Seekers must be at least [S2, M6, L20]mi [S4, M12, L30]km from you.`,
+    description: `Seekers must ask their next question at least [S1, L3]mi [S2, L5]km from where they are right now.`,
+    castingCost: `Seekers must be at least [S2, L6]mi [S4, L12]km from you.`,
     clear: 'task',
     blocksQuestions: true,
     cost: { kind: 'external' },
@@ -163,7 +158,7 @@ export const HIDE_AND_SEEK_CURSES: HideAndSeekCurse[] = [
     name: 'Curse of the Bridge Troll',
     expansion: 'base',
     description: `The seekers must ask their next question from under a bridge.`,
-    castingCost: `Seekers must be at least [S1, M5, L30]mi [S2, M10, L50]km from you.`,
+    castingCost: `Seekers must be at least [S1, L5]mi [S2, L10]km from you.`,
     notes: `"Bridge" is defined as any elevated structure, acting as a path, road or railway, intended to be crossed by pedestrians, cars, or other vehicles. All seekers must have some part of their body under some part of the bridge when the next question is asked. If there are no bridges on the game map, this curse should be removed from the deck.`,
     clear: 'task',
     blocksQuestions: true,
@@ -210,7 +205,7 @@ The seekers must find a stranger with the same qualities before asking another q
     id: 'curious-explorer',
     name: 'Curse of the Curious Explorer',
     expansion: 'expansion-1',
-    description: `Seekers must spend at least [S10, M20, L30] minutes in a museum before asking another question. If there is an entry fee, they may wait in the lobby or directly outside.`,
+    description: `Seekers must spend at least [S10, L20] minutes in a museum before asking another question. If there is an entry fee, they may wait in the lobby or directly outside.`,
     castingCost: `Seekers must be off-transit within 0.5mi (1km) of a museum that is open for at least another hour.`,
     notes: `"Museum" is anything categorized as a museum by the mapping app you are using. Players may also choose to wait outside if the museum is closed by the time they arrive. "Off-transit" means that players have physically disembarked their last form of transit and that it has left the station (i.e. you cannot temporarily step off a train while it's stopped to fulfill the condition.)`,
     clear: 'task',
@@ -223,10 +218,10 @@ The seekers must find a stranger with the same qualities before asking another q
     name: 'Curse of the Data Leak',
     expansion: 'expansion-1',
     description: `For the rest of the run, seekers must tell you their route and destination every time they board any form of transit. They may not disembark at any other destination unless forced to.`,
-    castingCost: `Discard [S4, M6, L10] minutes worth of time bonuses.`,
+    castingCost: `Discard [S4, L6] minutes worth of time bonuses.`,
     notes: `"Route" includes start and end destinations and the line of transit (if applicable.) If forced off a route for any reason, the hider must be notified immediately. Players may not discard part of a time bonus; they must discard cards in their entirety. It is possible that players may have to discard more than the required number of minutes in order to pay for this curse.`,
     clear: 'round',
-    cost: { kind: 'discard_bonus_minutes', minutes: [4, 6, 10] },
+    cost: { kind: 'discard_bonus_minutes', minutes: [4, 6] },
     effect: { kind: 'none' },
   },
   {
@@ -266,13 +261,13 @@ The seekers must find a stranger with the same qualities before asking another q
     id: 'egg-partner',
     name: 'Curse of the Egg Partner',
     expansion: 'base',
-    description: `Seekers must acquire an egg before asking another question. This egg is now treated as an official team member of the seekers. If any team members are abandoned or killed (defined as cracked, in the egg's case) before the end of your run, you are awarded an extra [S30, M45, L60] minutes. This curse cannot be played during the endgame.`,
+    description: `Seekers must acquire an egg before asking another question. This egg is now treated as an official team member of the seekers. If any team members are abandoned or killed (defined as cracked, in the egg's case) before the end of your run, you are awarded an extra [S30, L45] minutes. This curse cannot be played during the endgame.`,
     castingCost: `Discard two cards.`,
     notes: `The egg can be from any type of animal, but it must be a real egg (a chocolate egg or a plastic egg, for example, would not count.) Any visible fracture, however small, counts as killing the egg. If you do not want to buy items during the course of your game, or object to this curse on ethical grounds, this curse should be removed from the deck. For any other curse that requires all seekers to do something, the egg counts as a seeker. For example, Curse of the Lemon Phylactery after this curse has been played would require the egg to have a lemon attached to it.`,
     clear: 'task',
     blocksQuestions: true,
     cost: { kind: 'discard', count: 2, of: 'any' },
-    effect: { kind: 'penalty_bonus', minutes: [30, 45, 60] },
+    effect: { kind: 'penalty_bonus', minutes: [30, 45] },
   },
   {
     id: 'empty-mind',
@@ -289,7 +284,7 @@ The seekers must find a stranger with the same qualities before asking another q
     id: 'endless-tumble',
     name: 'Curse of the Endless Tumble',
     expansion: 'base',
-    description: `Seekers must roll a die at least 100ft (30m) and have it land on a 5 or a 6 before they can ask another question. The die must roll the full distance, unaided, using only the momentum from the initial throw and gravity to travel the 100ft (30m). If the seekers accidentally hit someone with a die you are awarded a [S10, M20, L30] minute bonus.`,
+    description: `Seekers must roll a die at least 100ft (30m) and have it land on a 5 or a 6 before they can ask another question. The die must roll the full distance, unaided, using only the momentum from the initial throw and gravity to travel the 100ft (30m). If the seekers accidentally hit someone with a die you are awarded a [S10, L20] minute bonus.`,
     castingCost: `Roll a die. If it's a 5 or 6, this card has no effect.`,
     notes: `30 meters is measured parallel to the ground. The die can, and likely should, be rolled on an inclined surface. If the die is lost or does not land cleanly on one side, it cannot be counted. Any bonuses awarded to the hider should be delivered immediately.`,
     clear: 'task',
@@ -301,12 +296,12 @@ The seekers must find a stranger with the same qualities before asking another q
     id: 'express-route',
     name: 'Curse of the Express Route',
     expansion: 'expansion-1',
-    description: `Seekers cannot disembark any transit for the next [S10, M20, L30] minutes, unless they've reached the end of a line.`,
-    castingCost: `Discard at least [S10, M15, L20] minutes worth of time bonuses.`,
+    description: `Seekers cannot disembark any transit for the next [S10, L20] minutes, unless they've reached the end of a line.`,
+    castingCost: `Discard at least [S10, L15] minutes worth of time bonuses.`,
     notes: `Players may not discard part of a time bonus; they must discard cards in their entirety. It is possible that players may have to discard more than the required number of minutes in order to pay for this curse.`,
     clear: 'timer',
-    durationMinutes: [10, 20, 30],
-    cost: { kind: 'discard_bonus_minutes', minutes: [10, 15, 20] },
+    durationMinutes: [10, 20],
+    cost: { kind: 'discard_bonus_minutes', minutes: [10, 15] },
     effect: { kind: 'none' },
   },
   {
@@ -326,8 +321,8 @@ The seekers must find a stranger with the same qualities before asking another q
     id: 'five-minute-king',
     name: 'Curse of the 5-Minute King',
     expansion: 'expansion-1',
-    description: `Remove all 5-minute bonuses from the deck for the rest of your run. After doing so, you must reshuffle the deck.`,
-    castingCost: `Discard two 5-minute bonus cards.`,
+    description: `Remove all [S3, L5]-minute bonuses (the smallest time bonus) from the deck for the rest of your run. After doing so, you must reshuffle the deck.`,
+    castingCost: `Discard two [S3, L5]-minute bonus cards.`,
     clear: 'instant',
     cost: { kind: 'discard', count: 2, of: 'smallest_time_bonus' },
     effect: { kind: 'remove_smallest_bonuses' },
@@ -337,7 +332,7 @@ The seekers must find a stranger with the same qualities before asking another q
     name: 'Curse of the Freewheeler',
     expansion: 'expansion-1',
     description: `The next three questions that the seekers ask must be asked while on a moving form of transit.`,
-    castingCost: `Seekers must be at least [S2, M5, L50]mi [S4, M8, L80]km from you.`,
+    castingCost: `Seekers must be at least [S2, L5]mi [S4, L8]km from you.`,
     clear: 'questions',
     cost: { kind: 'external' },
     effect: { kind: 'next_questions', count: 3, modifier: 'on_moving_transit' },
@@ -346,11 +341,11 @@ The seekers must find a stranger with the same qualities before asking another q
     id: 'gamblers-feet',
     name: `Curse of the Gambler's Feet`,
     expansion: 'base',
-    description: `For the next [S20, M40, L60] minutes, seekers must roll a die before they take any steps in any direction. They may take that many steps before rolling again.`,
+    description: `For the next [S20, L40] minutes, seekers must roll a die before they take any steps in any direction. They may take that many steps before rolling again.`,
     castingCost: `Roll a die. If it's an even number, this curse has no effect.`,
     notes: `The die rolled for this curse must be a d6. If there are multiple seekers, seekers may choose to roll independently or have one die dictate steps for all seekers at once; either is acceptable. If seekers accidentally take extra steps, they should stop and roll the die retroactively until they have made up for the unaccounted steps. Seekers cannot take unaccounted steps on purpose, except in situations where it would be unsafe to not take extra steps (such as crossing a busy road.)`,
     clear: 'timer',
-    durationMinutes: [20, 40, 60],
+    durationMinutes: [20, 40],
     cost: { kind: 'roll', fizzleOn: [2, 4, 6] },
     effect: { kind: 'none' },
   },
@@ -380,7 +375,7 @@ The seekers must find a stranger with the same qualities before asking another q
     id: 'hidden-hangman',
     name: 'Curse of the Hidden Hangman',
     expansion: 'base',
-    description: `Before asking another question or boarding another form of transportation, seekers must beat the hider in a game of hangman. To play, the hider chooses a 5 letter word, and the game ends after either a correct word guess or 7 wrong letter guesses (head, body, two arms, two legs, and a hat). The hider must respond to all queries within 30 seconds. The seekers cannot challenge the hider for 10 minutes after a loss. After [S1, M2, L3] losses, the seekers must wait 10 more minutes and then the curse is cleared.`,
+    description: `Before asking another question or boarding another form of transportation, seekers must beat the hider in a game of hangman. To play, the hider chooses a 5 letter word, and the game ends after either a correct word guess or 7 wrong letter guesses (head, body, two arms, two legs, and a hat). The hider must respond to all queries within 30 seconds. The seekers cannot challenge the hider for 10 minutes after a loss. After [S1, L2] losses, the seekers must wait 10 more minutes and then the curse is cleared.`,
     castingCost: `Discard 2 cards.`,
     notes: `The chosen five-letter word must be a real word, found in a dictionary, in the language that the game is being played in. You cannot, for example, use a French word if all players only speak English. If the hider ever fails to respond to a query in 30 seconds, this curse is instantly cleared.`,
     clear: 'task',
@@ -428,11 +423,11 @@ The seekers must find a stranger with the same qualities before asking another q
     id: 'jammed-door',
     name: 'Curse of the Jammed Door',
     expansion: 'base',
-    description: `For the next [S0.5, M1, L3] hours, whenever the seekers want to pass through a doorway into a building, business, train, or other vehicle, they must first roll 2 dice. If they do not roll a 7 or higher, they cannot enter that space (including through other doorways.) Any given doorway can be re-attempted after [S5, M10, L15] minutes.`,
+    description: `For the next [S0.5, L1] hours, whenever the seekers want to pass through a doorway into a building, business, train, or other vehicle, they must first roll 2 dice. If they do not roll a 7 or higher, they cannot enter that space (including through other doorways.) Any given doorway can be re-attempted after [S5, L10] minutes.`,
     castingCost: `Discard two cards.`,
     notes: `Seekers must roll two d6 dice. Dice can only be rolled to enter a doorway once the doorway is visible to the seekers. For example, if you are attempting to roll to enter a train, you cannot roll the dice before the train arrives; you must be able to see the train door first. Doorways within a building that lead to other parts of the same building, such as a store within a train station, do not need to pass a dice check. If there is any reasonable dispute as to whether something counts as a separate building, err on the side of doing a dice check. If the curse expires while a doorway is on cooldown, that cooldown also immediately expires.`,
     clear: 'timer',
-    durationMinutes: [30, 60, 180],
+    durationMinutes: [30, 60],
     cost: { kind: 'discard', count: 2, of: 'any' },
     effect: { kind: 'none' },
   },
@@ -440,7 +435,7 @@ The seekers must find a stranger with the same qualities before asking another q
     id: 'labyrinth',
     name: 'Curse of the Labyrinth',
     expansion: 'base',
-    description: `Spend up to [S10, M20, L30] minutes drawing a solvable maze and send a photo of it to the seekers. You cannot use the internet to research maze designs. The seekers must solve the maze before asking another question.`,
+    description: `Spend up to [S10, L20] minutes drawing a solvable maze and send a photo of it to the seekers. You cannot use the internet to research maze designs. The seekers must solve the maze before asking another question.`,
     castingCost: `Draw a maze.`,
     notes: `"Solvable," in this context, refers to a conventional solution to the maze -- you must be able to draw an unbroken line from the start of the maze to the end of the maze. Your time limit begins from the moment you draw your first line; time spent gathering materials does not count. You may discard your maze and start drawing a maze at any point, but you cannot restart your timer. You may not consult the internet or any other materials when drawing your maze; it must come entirely from your own head.`,
     clear: 'task',
@@ -453,7 +448,7 @@ The seekers must find a stranger with the same qualities before asking another q
     name: 'Curse of the Landline',
     expansion: 'expansion-1',
     description: `For the next two hours, seekers may only use their phone for game-related purposes while it is charging via a wall outlet.`,
-    castingCost: `Seekers must be at least [S2, M5, L50]mi [S4, M8, L80]km from you.`,
+    castingCost: `Seekers must be at least [S2, L5]mi [S4, L8]km from you.`,
     clear: 'timer',
     durationMinutes: 120,
     cost: { kind: 'external' },
@@ -463,23 +458,23 @@ The seekers must find a stranger with the same qualities before asking another q
     id: 'lemon-phylactery',
     name: 'Curse of the Lemon Phylactery',
     expansion: 'base',
-    description: `Before asking another question, the seekers must each find a lemon and affix it to their outermost layer of their clothes or skin. If, at any point, one of these lemons is no longer touching a seeker, you are awarded [S30, M45, L60] minutes. This curse cannot be played during the endgame.`,
+    description: `Before asking another question, the seekers must each find a lemon and affix it to their outermost layer of their clothes or skin. If, at any point, one of these lemons is no longer touching a seeker, you are awarded [S30, L45] minutes. This curse cannot be played during the endgame.`,
     castingCost: `Discard a power-up.`,
     notes: `The lemon must be a real lemon. It can be affixed using any means, but must be constantly touching the seeker's skin or clothes. Once the lemon falls, the hider should be informed of their bonus immediately.`,
     clear: 'task',
     blocksQuestions: true,
     cost: { kind: 'discard', count: 1, of: 'powerup' },
-    effect: { kind: 'penalty_bonus', minutes: [30, 45, 60] },
+    effect: { kind: 'penalty_bonus', minutes: [30, 45] },
   },
   {
     id: 'long-shot',
     name: 'Curse of the Long Shot',
     expansion: 'expansion-1',
-    description: `Once this curse is cast, the seekers have five minutes to provide one guess as to what transit station you are centered at. If they are correct, you must tell them so. If they are incorrect, they are frozen for [S18, M27, L45] minutes.`,
-    castingCost: `Seekers must be within [S2, M5, L50]mi [S3, M8, L80]km of you.`,
+    description: `Once this curse is cast, the seekers have five minutes to provide one guess as to what transit station you are centered at. If they are correct, you must tell them so. If they are incorrect, they are frozen for [S18, L27] minutes.`,
+    castingCost: `Seekers must be within [S2, L5]mi [S3, L8]km of you.`,
     notes: `When seekers are "frozen," they cannot make progress on clearing other curses or take any form of transit. If they are currently on transit when they become frozen, they must disembark at the next opportunity and wait out the rest of their freeze period at that station. Players may walk around freely while frozen for non game-related reasons, but must resume from the place where they were frozen when the freeze period concludes.`,
     clear: 'timer',
-    durationMinutes: [18, 27, 45],
+    durationMinutes: [18, 27],
     cost: { kind: 'external' },
     effect: { kind: 'guess_or_freeze', guessMinutes: 5 },
   },
@@ -499,7 +494,7 @@ The seekers must find a stranger with the same qualities before asking another q
     id: 'mediocre-travel-agent',
     name: 'Curse of the Mediocre Travel Agent',
     expansion: 'base',
-    description: `Choose any publicly-accessible place within [S0.25, M0.25, L0.50]mi [S0.5, M0.5, L1]km of the seekers' current location. They cannot currently be on transit. They must go there, and spend at least [S5, M5, L10] minutes there, before asking another question. They must send you at least three photos of them enjoying their vacation, and procure an object to bring you as a souvenir. If this souvenir is lost before they can give it to you, you are awarded an extra [S30, M45, L60] minutes.`,
+    description: `Choose any publicly-accessible place within 0.25mi 0.5km of the seekers' current location. They cannot currently be on transit. They must go there, and spend at least 5 minutes there, before asking another question. They must send you at least three photos of them enjoying their vacation, and procure an object to bring you as a souvenir. If this souvenir is lost before they can give it to you, you are awarded an extra [S30, L45] minutes.`,
     castingCost: `Their vacation destination must be further from you than their current location.`,
     notes: `"Publicly accessible" in this context follows the same rules as "publicly accessible" in the context of hiding spots. The destination does not need to be a single point; it can be a small general area like a park or store. The souvenir can be literally any physical object. It does not need to be with the seekers at all times, but it must be with them at the moment that the hider is caught.`,
     clear: 'task',
@@ -511,7 +506,7 @@ The seekers must find a stranger with the same qualities before asking another q
     id: 'mind-meld',
     name: 'Curse of the Mind Meld',
     expansion: 'expansion-1',
-    description: `On the count of three, any two seekers say any word at the same time. Assuming they're not the same word, they must wait [S1, M3, L5] minutes, and both seekers say a new word that they believe to be the midpoint between the last two words. You may not say any words that have already been said, or do anything at all to indicate what word you will say next.
+    description: `On the count of three, any two seekers say any word at the same time. Assuming they're not the same word, they must wait [S1, L3] minutes, and both seekers say a new word that they believe to be the midpoint between the last two words. You may not say any words that have already been said, or do anything at all to indicate what word you will say next.
 Seekers may not ask another question until they both say the same word.`,
     castingCost: `Discard a card.`,
     clear: 'task',
@@ -523,10 +518,10 @@ Seekers may not ask another question until they both say the same word.`,
     id: 'non-dominant-hand',
     name: 'Curse of the Non-Dominant Hand',
     expansion: 'expansion-1',
-    description: `For the next [S30, M45, L60] minutes, seekers may not use their dominant hand for any game-related task. That includes using their phone, completing a challenge, or writing anything on a map. If you're ambidextrous, choose a hand.`,
+    description: `For the next [S30, L45] minutes, seekers may not use their dominant hand for any game-related task. That includes using their phone, completing a challenge, or writing anything on a map. If you're ambidextrous, choose a hand.`,
     castingCost: `Discard a card.`,
     clear: 'timer',
-    durationMinutes: [30, 45, 60],
+    durationMinutes: [30, 45],
     cost: { kind: 'discard', count: 1, of: 'any' },
     effect: { kind: 'none' },
   },
@@ -557,7 +552,7 @@ Seekers may not ask another question until they both say the same word.`,
     name: 'Curse of the Oracle',
     expansion: 'expansion-1',
     description: `Seekers must flip a coin and predict its outcome while it is in the air. If they are correct, they do it again.
-If they are wrong, they must wait [S1, M3, L5] minutes. They may not ask another question until they get it correct three times in a row.`,
+If they are wrong, they must wait [S1, L3] minutes. They may not ask another question until they get it correct three times in a row.`,
     castingCost: `Discard two cards.`,
     clear: 'task',
     blocksQuestions: true,
@@ -579,12 +574,12 @@ If they are wrong, they must wait [S1, M3, L5] minutes. They may not ask another
     id: 'passenger-princess',
     name: 'Curse of the Passenger Princess',
     expansion: 'expansion-1',
-    description: `The hider selects one seeker to be the passenger princess for the next [S30, M45, L60] minutes. The other seeker is the driver.
+    description: `The hider selects one seeker to be the passenger princess for the next [S30, L45] minutes. The other seeker is the driver.
 The passenger princess is not permitted to carry their own belongings, do any research, hold any maps, or discuss the game in any way. They may be involved in clearing curses if instructed to do so.`,
     castingCost: `Discard two cards.`,
     notes: `If there are more than two seekers, there is still only one passenger princess. If there is only one seeker, this card cannot be played. The passenger princess may speak to the other seeker(s) as normal, but must effectively act as though the game does not exist and cannot provide any substantive commentary that could help the other players in any way.`,
     clear: 'timer',
-    durationMinutes: [30, 45, 60],
+    durationMinutes: [30, 45],
     cost: { kind: 'discard', count: 2, of: 'any' },
     effect: { kind: 'none' },
   },
@@ -592,12 +587,12 @@ The passenger princess is not permitted to carry their own belongings, do any re
     id: 'plagued-word',
     name: 'Curse of the Plagued Word',
     expansion: 'expansion-1',
-    description: `For the next [S1, M1, L2] hours, asking a question creates a [S0.25, M1, L5]mi [S0.5, M2, L8]km radius where questions cannot be asked until this curse expires.`,
-    castingCost: `Seekers must be at least [S1, M3, L25]mi [S2, M6, L40]km from you.`,
+    description: `For the next hour, asking a question creates a [S0.25, L1]mi [S0.5, L2]km radius where questions cannot be asked until this curse expires.`,
+    castingCost: `Seekers must be at least [S1, L3]mi [S2, L6]km from you.`,
     clear: 'timer',
-    durationMinutes: [60, 60, 120],
+    durationMinutes: 60,
     cost: { kind: 'external' },
-    effect: { kind: 'question_exclusion', radiusMiles: [0.25, 1, 5] },
+    effect: { kind: 'question_exclusion', radiusMiles: [0.25, 1] },
   },
   {
     id: 'planespotter',
@@ -626,7 +621,7 @@ The passenger princess is not permitted to carry their own belongings, do any re
     id: 'pong-champion',
     name: 'Curse of the Pong Champion',
     expansion: 'expansion-1',
-    description: `Throw a die into a container (maximum 6in (15cm) in diameter) from any distance you choose. You have three attempts. Seekers must throw a die into a container from the same horizontal distance before asking another question, but must wait [S1, M3, L5] minutes between attempts.`,
+    description: `Throw a die into a container (maximum 6in (15cm) in diameter) from any distance you choose. You have three attempts. Seekers must throw a die into a container from the same horizontal distance before asking another question, but must wait [S1, L3] minutes between attempts.`,
     castingCost: `Successfully land the die in three attempts.`,
     notes: `Players may not practice or solicit any external support from people outside the game. The hider attempt follows the same parameters as the seeker attempt. The dice must come to rest in the cup; if they enter but bounce out, they are not scored.`,
     clear: 'task',
@@ -662,10 +657,10 @@ The passenger princess is not permitted to carry their own belongings, do any re
     name: 'Curse of the Prosperous Home',
     expansion: 'expansion-1',
     description: `Expand the radius of your hiding zone by 50%.`,
-    castingCost: `Discard at least [S10, M15, L20] minutes worth of time bonuses.`,
+    castingCost: `Discard at least [S10, L15] minutes worth of time bonuses.`,
     notes: `Players may not discard part of a time bonus; they must discard cards in their entirety. It is possible that players may have to discard more than the required number of minutes in order to pay for this curse.`,
     clear: 'round',
-    cost: { kind: 'discard_bonus_minutes', minutes: [10, 15, 20] },
+    cost: { kind: 'discard_bonus_minutes', minutes: [10, 15] },
     effect: { kind: 'zone_multiplier', factor: 1.5 },
   },
   {
@@ -720,11 +715,11 @@ The passenger princess is not permitted to carry their own belongings, do any re
     id: 'right-turn',
     name: 'Curse of the Right Turn',
     expansion: 'base',
-    description: `For the next [S20, M40, L60] minutes the seekers can only turn right at any street intersection. If at any point, they find themselves in a dead end where they cannot continue forward or turn right for another 1,000ft (300m) they may do a full 180. A right turn is defined as a road at any angle that veers to the right of the seekers.`,
+    description: `For the next [S20, L40] minutes the seekers can only turn right at any street intersection. If at any point, they find themselves in a dead end where they cannot continue forward or turn right for another 1,000ft (300m) they may do a full 180. A right turn is defined as a road at any angle that veers to the right of the seekers.`,
     castingCost: `Discard a card.`,
     notes: `This curse only applies to street intersections, meaning the intersection between two roads intended for cars (or the pedestrian sidewalks along those roads.) This curse would not have any effect indoors, or in an area where there are no streets.`,
     clear: 'timer',
-    durationMinutes: [20, 40, 60],
+    durationMinutes: [20, 40],
     cost: { kind: 'discard', count: 1, of: 'any' },
     effect: { kind: 'none' },
   },
@@ -732,23 +727,23 @@ The passenger princess is not permitted to carry their own belongings, do any re
     id: 'runner',
     name: 'Curse of the Runner',
     expansion: 'expansion-1',
-    description: `For the next [S30, M45, L60] minutes, the seekers are only allowed to run or be still. They may not walk.`,
-    castingCost: `Discard [S4, M6, L10] minutes worth of time bonuses.`,
+    description: `For the next [S30, L45] minutes, the seekers are only allowed to run or be still. They may not walk.`,
+    castingCost: `Discard [S4, L6] minutes worth of time bonuses.`,
     notes: `"Running" is defined as a gait that does not have a double-support phase (i.e. both feet cannot be touching the ground at the same time.) If players want to be still and place both feet on the ground simultaneously, they must do so for 5 seconds or longer. Players may not discard part of a time bonus; they must discard cards in their entirety. It is possible that players may have to discard more than the required number of minutes in order to pay for this curse.`,
     clear: 'timer',
-    durationMinutes: [30, 45, 60],
-    cost: { kind: 'discard_bonus_minutes', minutes: [4, 6, 10] },
+    durationMinutes: [30, 45],
+    cost: { kind: 'discard_bonus_minutes', minutes: [4, 6] },
     effect: { kind: 'none' },
   },
   {
     id: 'seabird',
     name: 'Curse of the Seabird',
     expansion: 'expansion-1',
-    description: `Seekers must photograph a bird within 10ft (3m) of a body of water. If, after [S30, M45, L60] minutes, no bird has been photographed, this curse is automatically cleared.`,
+    description: `Seekers must photograph a bird within 10ft (3m) of a body of water. If, after [S30, L45] minutes, no bird has been photographed, this curse is automatically cleared.`,
     castingCost: `Seekers must be off-transit within 0.5mi (1km) of a natural body of water.`,
     notes: `"Body of water" can be natural or manmade, but must be large enough to be visible on the mapping app you are using. "Off-transit" means that players have physically disembarked their last form of transit and that it has left the station (i.e. you cannot temporarily step off a train while it's stopped to fulfill the condition.)`,
     clear: 'deadline',
-    durationMinutes: [30, 45, 60],
+    durationMinutes: [30, 45],
     blocksQuestions: true,
     cost: { kind: 'external' },
     effect: { kind: 'none' },
@@ -767,11 +762,11 @@ The passenger princess is not permitted to carry their own belongings, do any re
     id: 'shark',
     name: 'Curse of the Shark',
     expansion: 'expansion-1',
-    description: `For the next [S30, M45, L60] minutes, the seekers are not allowed to stop walking for any reason.`,
+    description: `For the next [S30, L45] minutes, the seekers are not allowed to stop walking for any reason.`,
     castingCost: `Discard a power-up.`,
     notes: `Power-ups include veto, randomize, duplicate, discard 1 draw 2, discard 2 draw 3, discard 3 draw 4, expand maximum hand size by 1, and expand maximum hand size by 2.`,
     clear: 'timer',
-    durationMinutes: [30, 45, 60],
+    durationMinutes: [30, 45],
     cost: { kind: 'discard', count: 1, of: 'powerup' },
     effect: { kind: 'none' },
   },
@@ -779,7 +774,7 @@ The passenger princess is not permitted to carry their own belongings, do any re
     id: 'shrewd-critic',
     name: 'Curse of the Shrewd Critic',
     expansion: 'expansion-1',
-    description: `Without using the internet, the seekers must find and visit a location (going inside or immediately outside) that has at least a 4.3 star average rating on Google Maps before asking another question. If their guess was wrong, they must wait [S2, M5, L10] minutes before guessing another location. They cannot be on transit when submitting a guess.`,
+    description: `Without using the internet, the seekers must find and visit a location (going inside or immediately outside) that has at least a 4.3 star average rating on Google Maps before asking another question. If their guess was wrong, they must wait [S2, L5] minutes before guessing another location. They cannot be on transit when submitting a guess.`,
     castingCost: `Seekers must be currently off-transit within 500ft (150m) of a location that has at least a 4.3 star average rating on Google Maps.`,
     notes: `If the guessed location does not have a Google pin or any reviews, seekers may make another guess immediately. "Off-transit" means that players have physically disembarked their last form of transit and that it has left the station (i.e. you cannot temporarily step off a train while it's stopped to fulfill the condition.)`,
     clear: 'task',
@@ -904,7 +899,7 @@ The passenger princess is not permitted to carry their own belongings, do any re
     id: 'u-turn',
     name: 'Curse of the U-Turn',
     expansion: 'base',
-    description: `The seekers must disembark their current mode of transportation at the next station (as long as that station is served by another form of transit in the next [S0.5, M0.5, L1] hours.)`,
+    description: `The seekers must disembark their current mode of transportation at the next station (as long as that station is served by another form of transit in the next 0.5 hours.)`,
     castingCost: `Seekers must be heading the wrong way. (Their next station is further from you then they are.)`,
     notes: `"Next station," in this context, refers to the next station that the seekers' current mode of transit will stop at; if there are stops along the line that their current route will skip, those should be disregarded. If you are not sure whether the seekers are on transit, or whether their route will stop at a particular station, you may ask them for that information. If there is any ambiguity, you should tell them what you believe their next station is when this curse is cast to confirm that you didn't misread your tracker. Even if the seekers' current mode of transit would eventually bring them closer to you, this curse may still be played so long as their next station is further; a line that heads in your direction but temporarily curves away is a particularly advantageous situation for this curse.`,
     clear: 'task',
@@ -925,7 +920,7 @@ The passenger princess is not permitted to carry their own belongings, do any re
     id: 'water-weight',
     name: 'Curse of Water Weight',
     expansion: 'base',
-    description: `Seekers must acquire and carry at least 2 liters of liquid per seeker for the rest of your run. They cannot ask another question until they have acquired the liquid. The water may be distributed between seekers as they see fit. If the liquid is lost or abandoned at any point after acquisition, the hider is awarded a [S30, M30, L60] minute bonus.`,
+    description: `Seekers must acquire and carry at least 2 liters of liquid per seeker for the rest of your run. They cannot ask another question until they have acquired the liquid. The water may be distributed between seekers as they see fit. If the liquid is lost or abandoned at any point after acquisition, the hider is awarded a 30 minute bonus.`,
     castingCost: `Seekers must be within 1,000ft (300m) of a body of water.`,
     notes: `Any liquid already traveling with the seekers at the time that this curse is played (e.g. water bottles) does not count. The liquid can be in any number of containers, and can be passed back and forth between seekers at any time. The liquid can be set down when the seekers are stationary or on transit, but it is considered "abandoned" once it is no longer within 3 meters of any seeker. The hider must be informed of their bonus immediately. "Body of water" within this context does not necessarily mean natural, but it cannot be a pool and must be large enough to be marked on the map.`,
     clear: 'task',
@@ -937,11 +932,11 @@ The passenger princess is not permitted to carry their own belongings, do any re
     id: 'zipped-lip',
     name: 'Curse of the Zipped Lip',
     expansion: 'expansion-1',
-    description: `Seekers can only communicate to one another through gestures and closed-mouth non-word sounds for the next [S10, M20, L30] minutes. They can speak to other people, but cannot speak or write any message intended for another seeker.`,
+    description: `Seekers can only communicate to one another through gestures and closed-mouth non-word sounds for the next [S10, L20] minutes. They can speak to other people, but cannot speak or write any message intended for another seeker.`,
     castingCost: `Discard a power-up.`,
     notes: `Power-ups include veto, randomize, duplicate, discard 1 draw 2, discard 2 draw 3, discard 3 draw 4, expand maximum hand size by 1, and expand maximum hand size by 2.`,
     clear: 'timer',
-    durationMinutes: [10, 20, 30],
+    durationMinutes: [10, 20],
     cost: { kind: 'discard', count: 1, of: 'powerup' },
     effect: { kind: 'none' },
   },

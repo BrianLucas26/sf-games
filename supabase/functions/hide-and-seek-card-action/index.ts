@@ -20,8 +20,8 @@ import {
   updateCurse,
   usedQuestionKeys,
 } from '../_shared/hideAndSeekCards.ts'
-import { resolveCard } from '../../../content/hide-and-seek-deck.ts'
-import { questionsForSize } from '../../../content/hide-and-seek-questions.ts'
+import { resolveCard } from '../../../content/hide-and-seek/deck.ts'
+import { questionsForSize } from '../../../content/hide-and-seek/questions.ts'
 
 // Ends a curse that was waiting on the hiders (Prophet, Empty Mind). The
 // conditional update is the double-tap guard: only one call gets to act.

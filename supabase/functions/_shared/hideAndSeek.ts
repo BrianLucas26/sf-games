@@ -1,5 +1,5 @@
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
-import { fullDeckKeys } from '../../../content/hide-and-seek-deck.ts'
+import { fullDeckKeys } from '../../../content/hide-and-seek/deck.ts'
 
 export { fullDeckKeys }
 

@@ -19,7 +19,7 @@ import {
   loadRoundQuestions,
   type QuestionRow,
 } from '../_shared/hideAndSeekCards.ts'
-import { fillPrompt, HIDE_AND_SEEK_QUESTIONS } from '../../../content/hide-and-seek-questions.ts'
+import { fillPrompt, HIDE_AND_SEEK_QUESTIONS } from '../../../content/hide-and-seek/questions.ts'
 
 function isCoordinate(value: unknown, limit: number): value is number {
   return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= limit

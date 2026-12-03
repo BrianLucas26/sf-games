@@ -15,27 +15,21 @@
 
 export type HideAndSeekGameSize = 'small' | 'large'
 
-/**
- * A number that depends on the game size: a plain number (same for both),
- * [small, large], or a card's printed [S, M, L] -- our small uses S, our
- * large uses M, and the printed L goes unused.
- */
-export type Sized = number | [number, number] | [number, number, number]
+/** A number that depends on the game size: a plain number (same for both) or [small, large]. */
+export type Sized = number | [number, number]
 
 export function sizedValue(value: Sized, size: HideAndSeekGameSize): number {
   if (typeof value === 'number') return value
   return value[size === 'small' ? 0 : 1]
 }
 
-// Matches a printed size value in card text: three-value as the cards print
-// it ("[S0.5, M1, L3]"), or the two-value form ("[S0.5, L1]").
-const SIZED_PATTERN = /\[S([^,\]]+),\s*(?:M([^,\]]+),\s*)?L([^\]]+)\]/g
+// A size value in card text: "[S0.5, L1]" is 0.5 in a small game, 1 in a large one.
+const SIZED_PATTERN = /\[S([^,\]]+),\s*L([^\]]+)\]/g
 
-/** Replaces every printed size value in card text with this game's number. */
+/** Replaces every size value in card text with this game's number. */
 export function formatSized(text: string, size: HideAndSeekGameSize): string {
-  return text.replace(SIZED_PATTERN, (_match, small, medium, large) =>
-    // On a three-value card the M value is our large; the printed L is unused.
-    (size === 'small' ? small : (medium ?? large)).trim(),
+  return text.replace(SIZED_PATTERN, (_match, small: string, large: string) =>
+    (size === 'small' ? small : large).trim(),
   )
 }
 

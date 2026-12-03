@@ -6,8 +6,8 @@ import type {
   PowerupAction,
   ResolvedCastingCost,
   ResolvedCurseEffect,
-} from '../../../content/hide-and-seek-rules'
-import { curseInEffect } from '../../../content/hide-and-seek-rules'
+} from '../../../content/hide-and-seek/rules'
+import { curseInEffect } from '../../../content/hide-and-seek/rules'
 
 export type { CurseClearMode, HideAndSeekCardType, HideAndSeekGameSize }
 

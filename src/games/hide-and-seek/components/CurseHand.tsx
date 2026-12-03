@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Button } from '@/components/Button'
 import { TextInput } from '@/components/Field'
-import { SMALLEST_TIME_BONUS_ID } from '../../../../content/hide-and-seek-deck'
-import { CARD_TYPE_LABEL, describeDiscard, type DiscardFilter } from '../../../../content/hide-and-seek-rules'
+import { SMALLEST_TIME_BONUS_ID } from '../../../../content/hide-and-seek/deck'
+import { CARD_TYPE_LABEL, describeDiscard, type DiscardFilter } from '../../../../content/hide-and-seek/rules'
 import { keepCurses, playCard } from '../api'
 import type {
   CurseClearMode,

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button } from '@/components/Button'
 import { TextInput } from '@/components/Field'
-import { formatCost, HIDE_AND_SEEK_QUESTIONS } from '../../../../content/hide-and-seek-questions'
+import { formatCost, HIDE_AND_SEEK_QUESTIONS } from '../../../../content/hide-and-seek/questions'
 import { answerQuestion } from '../api'
 import { rewardPreview } from '../cardRules'
 import type { HideAndSeekActiveCurseRow, HideAndSeekQuestionRow, HideAndSeekRole, HideAndSeekRoundRow } from '../types'

@@ -30,11 +30,11 @@ lives in git under [`content/`](content), not the database:
 `content/lockout-challenges.ts` (a flat pool Lockout samples from at game
 start -- each entry is a short `prompt` shown directly on the grid tile plus
 an optional longer `description` shown when a player taps the cell),
-`content/hide-and-seek-questions.ts` / `content/hide-and-seek-curses.ts`
-(Hide and Seek's question bank, each with its draw/keep cost, and the curse
-deck hiders draw from -- transcribed from the Jet Lag: The Game hide and
-seek cards, with each card's "[S.., M.., L..]" values resolved from the
-lobby's game-size setting), and
+[`content/hide-and-seek/`](content/hide-and-seek) (Hide and Seek's
+question bank with each question's draw/keep cost, the hider deck -- curses,
+time bonuses and power-ups -- and the shared card rules in `rules.ts`; size
+values written as "[S.., L..]" are resolved from the lobby's small/large
+game-size setting), and
 `content/game-types.ts` (name/description per game slug —
 `game_types` itself only keeps `slug`/`id`/`is_active`, see Architecture
 above). Edit the file and push to `main`; that's the entire deploy step:
@@ -43,8 +43,8 @@ above). Edit the file and push to `main`; that's the entire deploy step:
   changes go live the moment Cloudflare finishes its normal auto-deploy —
   no extra step.
 - `lockout-start` (an edge function) also imports `content/lockout-challenges.ts`
-  directly (as do the `hide-and-seek-*` functions with their two content
-  files), but edge functions only pick up code changes when explicitly
+  directly (as do the `hide-and-seek-*` functions with the
+  `content/hide-and-seek/` files), but edge functions only pick up code changes when explicitly
   redeployed. [`.github/workflows/deploy-functions.yml`](.github/workflows/deploy-functions.yml)
   handles that automatically on every push touching `supabase/functions/**`
   or `content/**` — see the `SUPABASE_ACCESS_TOKEN` setup step below.
@@ -182,10 +182,10 @@ supabase/
 
 - **Turf War** — complete challenges to claim SF neighborhoods; largest connected territory held by the end wins. Secret zones, discard/veto mechanics, optional GPS/photo verification.
 - **Lockout** — two teams race to fill a shared NxN challenge board; win by bingo line, majority of cells, or (if time runs out) whichever tiebreak the host picked.
-- **Hide and Seek** *(scaffold only)* — hide and seek across San Francisco. `src/games/hide-and-seek/` exists and is registered, but `Board`/`LobbySettings` are placeholder stubs and there's no DB schema or edge functions yet — see [Coming soon games](#coming-soon-games) below.
-- **Territory Control** *(scaffold only)* — complete challenges to claim SF districts; most districts controlled by the end wins. Same placeholder state as Hide and Seek — `src/games/territory-control/` is scaffolded and registered, nothing implemented yet.
+- **Hide and Seek** — two teams take turns hiding. The hiders pick a hiding zone (0.25 mi small game, 0.5 mi large); the seekers ask questions from a shared bank and rule out areas on a shared map. Every answer earns the hiders cards: curses that slow the seekers down, time bonuses, and power-ups. A round scores hide time plus any time bonuses still held, and the app enforces whatever card costs and effects touch game state (draws, the deck, the question bank, timers, dice); physical tasks are done offline and confirmed. Built, but still marked Coming Soon.
+- **Territory Control** *(scaffold only)* — complete challenges to claim SF districts; most districts controlled by the end wins. `src/games/territory-control/` is scaffolded and registered, nothing implemented yet.
 
-Both Turf War and Lockout are currently marked "Coming Soon!" too (paused, not permanently retired) — see the same section. All are built as `GameModule`s (see Architecture above) — adding a game means writing a new `src/games/<slug>/` folder, its own migrations/edge functions, and importing its `register` once in `src/App.tsx`. Nothing in the generic layer needs to change.
+Turf War is currently marked "Coming Soon!" too (paused, not permanently retired) — see the same section. All are built as `GameModule`s (see Architecture above) — adding a game means writing a new `src/games/<slug>/` folder, its own migrations/edge functions, and importing its `register` once in `src/App.tsx`. Nothing in the generic layer needs to change.
 
 ### Coming soon games
 

@@ -4,9 +4,9 @@
 //
 // Power-ups are played from the hiders' hand like curses, but they help the
 // hiders instead of cursing the seekers, and they have no casting cost. What
-// each one does is `action` (see PowerupAction in hide-and-seek-rules.ts) --
+// each one does is `action` (see PowerupAction in rules.ts) --
 // the app carries all of them out itself.
-import type { PowerupAction } from './hide-and-seek-rules.ts'
+import type { PowerupAction } from './rules.ts'
 
 export interface HideAndSeekPowerup {
   id: string

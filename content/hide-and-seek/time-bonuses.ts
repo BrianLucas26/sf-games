@@ -8,7 +8,7 @@
 //
 // `minutes` is [small game, large game]. The FIRST entry is the "smallest"
 // time bonus that Five-Minute King removes from the deck, whatever its value.
-import type { Sized } from './hide-and-seek-rules.ts'
+import type { Sized } from './rules.ts'
 
 export interface HideAndSeekTimeBonus {
   id: string

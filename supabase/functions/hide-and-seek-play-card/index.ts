@@ -28,9 +28,9 @@ import {
   vetoedFields,
   type HandCardRow,
 } from '../_shared/hideAndSeekCards.ts'
-import { SMALLEST_TIME_BONUS_ID, type ResolvedCard } from '../../../content/hide-and-seek-deck.ts'
-import { questionsForSize } from '../../../content/hide-and-seek-questions.ts'
-import { describeDiscard, rollD6, type DiscardFilter, type HideAndSeekGameSize } from '../../../content/hide-and-seek-rules.ts'
+import { SMALLEST_TIME_BONUS_ID, type ResolvedCard } from '../../../content/hide-and-seek/deck.ts'
+import { questionsForSize } from '../../../content/hide-and-seek/questions.ts'
+import { describeDiscard, rollD6, type DiscardFilter, type HideAndSeekGameSize } from '../../../content/hide-and-seek/rules.ts'
 
 const MAX_BENCHMARK_LENGTH = 60
 
@@ -70,7 +70,7 @@ function plural(n: number, word: string) {
 
 // Hiders play a card from their hand.
 //
-// CURSES: the casting cost is paid here (content/hide-and-seek-rules.ts,
+// CURSES: the casting cost is paid here (content/hide-and-seek/rules.ts,
 // CastingCost). Discards are checked against the real hand, dice are rolled
 // by the app, and "free question" / "stop drawing" / "shrink zone" costs
 // change the round. An `external` cost (a photo, a distance, a physical task)

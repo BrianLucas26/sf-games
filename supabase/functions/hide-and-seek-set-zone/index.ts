@@ -17,7 +17,7 @@ function isCoordinate(value: unknown, limit: number): value is number {
 
 // Hiders set the center of their hiding zone (its radius comes from the game
 // size and any cards that scale it -- see hidingZoneRadiusMiles in
-// content/hide-and-seek-rules.ts). Only the hiding team can read it.
+// content/hide-and-seek/rules.ts). Only the hiding team can read it.
 //
 // They can move it freely during the hiding period. Once seeking starts it's
 // locked in, unless they've played Move -- setting the new zone is what ends

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
-import { fullDeckKeys, resolveCard, type ResolvedCard } from '../../../content/hide-and-seek-deck.ts'
-import { questionsForSize, type HideAndSeekQuestion } from '../../../content/hide-and-seek-questions.ts'
+import { fullDeckKeys, resolveCard, type ResolvedCard } from '../../../content/hide-and-seek/deck.ts'
+import { questionsForSize, type HideAndSeekQuestion } from '../../../content/hide-and-seek/questions.ts'
 import {
   curseInEffect,
   effectiveHandLimit,
@@ -8,13 +8,13 @@ import {
   rollD6,
   rollHits,
   type HideAndSeekGameSize,
-} from '../../../content/hide-and-seek-rules.ts'
+} from '../../../content/hide-and-seek/rules.ts'
 import { haversineDistanceMeters } from './haversine.ts'
 import { HttpError, shuffle, type HideAndSeekRound } from './hideAndSeek.ts'
 
 // The card engine behind Hide and Seek's edge functions: drawing from the
 // deck, and every curse effect the app enforces on questions and draws. The
-// vocabulary (cost/effect kinds) is defined in content/hide-and-seek-rules.ts;
+// vocabulary (cost/effect kinds) is defined in content/hide-and-seek/rules.ts;
 // this file is where those kinds actually do something.
 
 // --- Row shapes (only the columns this engine reads) ---------------------------

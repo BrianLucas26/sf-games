@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { questionsForSize, type HideAndSeekQuestion } from '../../../../content/hide-and-seek-questions'
+import { questionsForSize, type HideAndSeekQuestion } from '../../../../content/hide-and-seek/questions'
 import type { HideAndSeekGameSize } from '../types'
 
 interface QuestionPickerProps {
