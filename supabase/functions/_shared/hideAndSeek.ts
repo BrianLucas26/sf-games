@@ -1,5 +1,7 @@
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
-import { HIDE_AND_SEEK_CURSES } from '../../../content/hide-and-seek-curses.ts'
+import { fullDeckKeys } from '../../../content/hide-and-seek/deck.ts'
+
+export { fullDeckKeys }
 
 // Hide-and-seek-only helpers shared by its ~10 edge functions -- every one of
 // them needs the same "who is calling, which round is live, are they hiding
@@ -31,6 +33,13 @@ export interface HideAndSeekRound {
   ended_at: string | null
   end_reason: 'found' | 'time_cap' | null
   hide_seconds: number | null
+  award_seconds: number
+  bonus_seconds: number
+  free_questions: number
+  draws_blocked: boolean
+  extra_hand_limit: number
+  zone_factor: number
+  hiders_moving_since: string | null
 }
 
 export type HideAndSeekRole = 'hider' | 'seeker'
@@ -100,11 +109,6 @@ export function shuffle<T>(items: T[]): T[] {
     ;[arr[i], arr[j]] = [arr[j], arr[i]]
   }
   return arr
-}
-
-// Every curse key in the deck, `copies` times each, unshuffled.
-export function fullDeckKeys(): string[] {
-  return HIDE_AND_SEEK_CURSES.flatMap((curse) => Array(curse.copies ?? 1).fill(curse.id))
 }
 
 // Creates a round (plus its fresh shuffled deck). Shared by hide-and-seek-start

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import mapboxgl from 'mapbox-gl'
+import mapboxgl, { type ExpressionSpecification } from 'mapbox-gl'
 import 'mapbox-gl/dist/mapbox-gl.css'
 import type { RegionRow } from '@/types/geo'
 import type { HideAndSeekMapMarkRow, LngLat, MarkData, RegionSetKey } from '../types'
-import { markToFeatures } from './geometry'
+import { circleRing, markToFeatures } from './geometry'
 import { REGION_SET_COLORS } from './style'
 
 const mapboxToken = import.meta.env.VITE_MAPBOX_TOKEN
@@ -14,9 +14,10 @@ if (mapboxToken) {
 const REGION_SETS: RegionSetKey[] = ['neighborhoods', 'districts']
 const MARK_COLOR = '#f5c542'
 const DRAFT_COLOR = '#d97757'
+const ZONE_COLORS: Record<MapZone['kind'], string> = { hiding: '#4ade80', exclusion: '#f87171' }
 const LABEL_FONT = ['DIN Pro Medium', 'Arial Unicode MS Regular']
-// Pins and ask-point labels are few and matter more than any street or
-// region name, so they never lose Mapbox's label collision.
+// Ask-point labels are few and matter more than any street or region name,
+// so they never lose Mapbox's label collision.
 const ALWAYS_SHOW = { 'text-allow-overlap': true, 'text-ignore-placement': true } as const
 // A drag has to move this many screen pixels before the pen adds a point --
 // keeps freehand strokes from ballooning into thousands of near-duplicates.
@@ -28,14 +29,27 @@ export interface AskPoint {
   label: string
 }
 
+// Circles drawn under the markup: the hiders' own hiding zone (hiders only)
+// and Plagued Word's no-ask circles (seekers).
+export interface MapZone {
+  center: LngLat
+  radiusKm: number
+  kind: 'hiding' | 'exclusion'
+}
+
 export interface HideAndSeekMapProps {
   neighborhoods: RegionRow[]
   districts: RegionRow[]
   showNeighborhoods: boolean
   showDistricts: boolean
   marks: HideAndSeekMapMarkRow[]
+  // Regions picked with the cross-out tool but not saved yet.
+  selectedRegionIds?: string[]
   draft?: MarkData | null
+  // Tapped points of an in-progress shape, drawn as dots.
+  draftPoints?: LngLat[]
   askPoints?: AskPoint[]
+  zones?: MapZone[]
   // While true, one-finger / mouse drags draw a stroke instead of panning.
   penActive?: boolean
   onMapClick?: (at: LngLat, hit: Partial<Record<RegionSetKey, RegionRow>>) => void
@@ -75,10 +89,47 @@ function setData(map: mapboxgl.Map, sourceId: string, data: GeoJSON.FeatureColle
 }
 
 const EMPTY = collection([])
+const NO_POINTS: LngLat[] = []
+const NO_IDS: string[] = []
+const NO_ZONES: MapZone[] = []
+
+function zoneFeatures(zones: MapZone[]): GeoJSON.FeatureCollection {
+  return collection(
+    zones.flatMap((zone): GeoJSON.Feature[] => {
+      const ring = circleRing(zone.center, zone.radiusKm)
+      const properties = { kind: zone.kind }
+      return [
+        { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[...ring].reverse()] }, properties },
+        { type: 'Feature', geometry: { type: 'LineString', coordinates: ring }, properties },
+      ]
+    }),
+  )
+}
+
+const ZONE_COLOR_EXPR: ExpressionSpecification = [
+  'match',
+  ['get', 'kind'],
+  'hiding',
+  ZONE_COLORS.hiding,
+  ZONE_COLORS.exclusion,
+]
+
+// Selected (cross-out tool) and crossed-out regions stay tinted even while
+// their overlay is hidden; only the faint base tint follows the Show toggle.
+function regionFillOpacity(overlayVisible: boolean): ExpressionSpecification {
+  return [
+    'case',
+    ['boolean', ['feature-state', 'selected'], false],
+    0.45,
+    ['boolean', ['feature-state', 'excluded'], false],
+    0.55,
+    overlayVisible ? 0.04 : 0,
+  ]
+}
 
 // Hide and Seek's map: toggleable neighborhood/district overlays, the
 // seekers' shared markup (shaded half-planes and circles, freehand strokes,
-// pins, crossed-out regions), and where each question was asked from.
+// crossed-out regions), and where each question was asked from.
 // Separate from the shared RegionMap (src/lib/map/RegionMap.tsx) because
 // this one is a drawing surface over several independent layers rather than
 // a single "color each region" choropleth -- it borrows the same conventions
@@ -89,8 +140,11 @@ export function HideAndSeekMap({
   showNeighborhoods,
   showDistricts,
   marks,
+  selectedRegionIds = NO_IDS,
   draft = null,
+  draftPoints = NO_POINTS,
   askPoints = [],
+  zones = NO_ZONES,
   penActive = false,
   onMapClick,
   onStroke,
@@ -145,10 +199,16 @@ export function HideAndSeekMap({
           id: `${set}-fill`,
           type: 'fill',
           source: set,
-          layout: { visibility: 'none' },
           paint: {
-            'fill-color': ['case', ['boolean', ['feature-state', 'excluded'], false], '#000000', color],
-            'fill-opacity': ['case', ['boolean', ['feature-state', 'excluded'], false], 0.6, 0.04],
+            'fill-color': [
+              'case',
+              ['boolean', ['feature-state', 'selected'], false],
+              DRAFT_COLOR,
+              ['boolean', ['feature-state', 'excluded'], false],
+              '#000000',
+              color,
+            ],
+            'fill-opacity': regionFillOpacity(false),
           },
         })
       }
@@ -181,6 +241,22 @@ export function HideAndSeekMap({
         paint: { 'line-color': MARK_COLOR, 'line-width': 2.5 },
       })
 
+      map.addSource('zones', { type: 'geojson', data: EMPTY })
+      map.addLayer({
+        id: 'zones-fill',
+        type: 'fill',
+        source: 'zones',
+        filter: ['==', ['geometry-type'], 'Polygon'],
+        paint: { 'fill-color': ZONE_COLOR_EXPR, 'fill-opacity': 0.12 },
+      })
+      map.addLayer({
+        id: 'zones-line',
+        type: 'line',
+        source: 'zones',
+        filter: ['==', ['geometry-type'], 'LineString'],
+        paint: { 'line-color': ZONE_COLOR_EXPR, 'line-width': 2, 'line-dasharray': [3, 2] },
+      })
+
       map.addSource('draft', { type: 'geojson', data: EMPTY })
       map.addLayer({
         id: 'draft-shade',
@@ -198,10 +274,10 @@ export function HideAndSeekMap({
         paint: { 'line-color': DRAFT_COLOR, 'line-width': 2.5, 'line-dasharray': [2, 1.5] },
       })
       map.addLayer({
-        id: 'draft-pin',
+        id: 'draft-point',
         type: 'circle',
         source: 'draft',
-        filter: ['==', ['get', 'role'], 'pin'],
+        filter: ['==', ['get', 'role'], 'point'],
         paint: { 'circle-radius': 7, 'circle-color': DRAFT_COLOR, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 },
       })
 
@@ -218,28 +294,6 @@ export function HideAndSeekMap({
         source: 'ask-points',
         layout: { ...ALWAYS_SHOW, 'text-field': ['get', 'label'], 'text-font': LABEL_FONT, 'text-size': 11, 'text-offset': [0, 1.2] },
         paint: { 'text-color': '#ffffff', 'text-halo-color': '#000000', 'text-halo-width': 1.5 },
-      })
-
-      map.addLayer({
-        id: 'marks-pin',
-        type: 'circle',
-        source: 'marks',
-        filter: ['==', ['get', 'role'], 'pin'],
-        paint: { 'circle-radius': 7, 'circle-color': MARK_COLOR, 'circle-stroke-color': '#000000', 'circle-stroke-width': 2 },
-      })
-      map.addLayer({
-        id: 'marks-pin-label',
-        type: 'symbol',
-        source: 'marks',
-        filter: ['==', ['get', 'role'], 'pin'],
-        layout: {
-          ...ALWAYS_SHOW,
-          'text-field': ['coalesce', ['get', 'label'], ''],
-          'text-font': LABEL_FONT,
-          'text-size': 12,
-          'text-offset': [0, 1.3],
-        },
-        paint: { 'text-color': MARK_COLOR, 'text-halo-color': '#000000', 'text-halo-width': 1.5 },
       })
 
       for (const set of REGION_SETS) {
@@ -329,16 +383,18 @@ export function HideAndSeekMap({
     if (!map || !mapLoaded) return
     const visible = { neighborhoods: showNeighborhoods, districts: showDistricts }
     for (const set of REGION_SETS) {
-      for (const layer of ['fill', 'outline', 'label']) {
+      for (const layer of ['outline', 'label']) {
         map.setLayoutProperty(`${set}-${layer}`, 'visibility', visible[set] ? 'visible' : 'none')
       }
+      map.setPaintProperty(`${set}-fill`, 'fill-opacity', regionFillOpacity(visible[set]))
     }
   }, [showNeighborhoods, showDistricts, mapLoaded])
 
   const excludedRegionIds = useMemo(
-    () => new Set(marks.flatMap((m) => (m.kind === 'region' ? [m.data.region_id] : []))),
+    () => new Set(marks.flatMap((m) => (m.kind === 'region' ? m.data.region_ids : []))),
     [marks],
   )
+  const selectedIds = useMemo(() => new Set(selectedRegionIds), [selectedRegionIds])
 
   useEffect(() => {
     const map = mapRef.current
@@ -346,16 +402,32 @@ export function HideAndSeekMap({
     setData(map, 'marks', collection(marks.flatMap((m) => markToFeatures(m.id, m))))
     for (const set of REGION_SETS) {
       for (const region of set === 'neighborhoods' ? neighborhoods : districts) {
-        map.setFeatureState({ source: set, id: region.id }, { excluded: excludedRegionIds.has(region.id) })
+        map.setFeatureState(
+          { source: set, id: region.id },
+          { excluded: excludedRegionIds.has(region.id), selected: selectedIds.has(region.id) },
+        )
       }
     }
-  }, [marks, excludedRegionIds, neighborhoods, districts, mapLoaded])
+  }, [marks, excludedRegionIds, selectedIds, neighborhoods, districts, mapLoaded])
 
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapLoaded) return
-    setData(map, 'draft', draft ? collection(markToFeatures('draft', draft)) : EMPTY)
-  }, [draft, mapLoaded])
+    setData(
+      map,
+      'draft',
+      collection([
+        ...(draft ? markToFeatures('draft', draft) : []),
+        ...draftPoints.map(
+          (at): GeoJSON.Feature => ({
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: at },
+            properties: { markId: 'draft', role: 'point' },
+          }),
+        ),
+      ]),
+    )
+  }, [draft, draftPoints, mapLoaded])
 
   useEffect(() => {
     const map = mapRef.current
@@ -372,6 +444,12 @@ export function HideAndSeekMap({
       ),
     )
   }, [askPoints, mapLoaded])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapLoaded) return
+    setData(map, 'zones', zoneFeatures(zones))
+  }, [zones, mapLoaded])
 
   // Pen mode: stop one-finger drags from panning the map (or scrolling the
   // page on mobile) so they can draw instead. Two-finger pinch still zooms.

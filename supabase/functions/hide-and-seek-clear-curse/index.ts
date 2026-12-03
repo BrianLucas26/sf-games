@@ -11,9 +11,10 @@ import {
   requireRole,
 } from '../_shared/hideAndSeek.ts'
 
-// Seekers mark a curse as done. Only 'task' and 'deadline' curses can be
-// cleared this way: a 'timer' curse runs out on its own, and a 'round' curse
-// stands until the round ends.
+// Seekers tap "Curse cleared". Only 'task' and 'deadline' curses can be
+// cleared this way: a 'timer' curse runs out on its own, a 'round' curse
+// stands until the round ends, a 'questions' curse ends after its count of
+// questions, and an 'instant' curse is over as soon as it's played.
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders })
 
@@ -45,6 +46,12 @@ Deno.serve(async (req) => {
     }
     if (curse.clear_mode === 'round') {
       return json({ error: 'This curse stands for the rest of the round.' }, 400)
+    }
+    if (curse.clear_mode === 'questions') {
+      return json({ error: 'This curse ends on its own after your next few questions.' }, 400)
+    }
+    if (curse.clear_mode === 'instant') {
+      return json({ error: 'This curse has nothing to clear.' }, 400)
     }
 
     const { data: cleared } = await admin

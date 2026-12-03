@@ -1,7 +1,15 @@
-// Mirrors supabase/migrations/0037_hide_and_seek_schema.sql.
-import type { CurseClearMode, HideAndSeekGameSize } from '../../../content/hide-and-seek-curses'
+// Mirrors supabase/migrations/0037_hide_and_seek_schema.sql + 0038_hide_and_seek_cards.sql.
+import type {
+  CurseClearMode,
+  HideAndSeekCardType,
+  HideAndSeekGameSize,
+  PowerupAction,
+  ResolvedCastingCost,
+  ResolvedCurseEffect,
+} from '../../../content/hide-and-seek/rules'
+import { curseInEffect } from '../../../content/hide-and-seek/rules'
 
-export type { CurseClearMode, HideAndSeekGameSize }
+export type { CurseClearMode, HideAndSeekCardType, HideAndSeekGameSize }
 
 export type HideAndSeekWinCondition = 'total_time' | 'longest_single'
 export type HideAndSeekRole = 'hider' | 'seeker'
@@ -34,6 +42,15 @@ export interface HideAndSeekRoundRow {
   ended_at: string | null
   end_reason: 'found' | 'time_cap' | null
   hide_seconds: number | null
+  // Earned mid-round (Seventh Seal, Egg Partner, Lemon Phylactery).
+  award_seconds: number
+  // Set when the round ends: held time bonuses + award_seconds. Score = hide + bonus.
+  bonus_seconds: number
+  free_questions: number
+  draws_blocked: boolean
+  extra_hand_limit: number
+  zone_factor: number
+  hiders_moving_since: string | null
 }
 
 export interface HideAndSeekQuestionRow {
@@ -53,6 +70,12 @@ export interface HideAndSeekQuestionRow {
   answer: string | null
   answered_by_player_id: string | null
   answered_at: string | null
+  vetoed: boolean
+  randomized_from_key: string | null
+  is_free: boolean
+  draw_bonus: number
+  reward_multiplier: number
+  notes: string[]
 }
 
 export interface HideAndSeekCurseOfferRow {
@@ -71,18 +94,22 @@ export interface HideAndSeekHandCardRow {
   game_id: string
   round_id: string
   team_id: string
-  curse_key: string
+  card_key: string
+  card_type: HideAndSeekCardType
   name: string
   description: string
-  casting_cost: string
+  // Curse-only fields (null for time bonuses and power-ups).
+  casting_cost: string | null
   notes: string | null
-  clear_mode: CurseClearMode
+  clear_mode: CurseClearMode | null
   blocks_questions: boolean
+  hidden_from_seekers: boolean
   duration_minutes: number | null
-  // Casting costs the app enforces; everything else is confirmed by the hider.
-  discard_cost: number | null
-  discard_hand: boolean
   benchmark_label: string | null
+  cost: ResolvedCastingCost | null
+  // A curse's effect, or a power-up's action.
+  effect: ResolvedCurseEffect | PowerupAction | null
+  bonus_minutes: number | null
   status: 'offered' | 'held' | 'played' | 'discarded'
   offer_id: string | null
   drawn_at: string
@@ -99,6 +126,8 @@ export interface HideAndSeekActiveCurseRow {
   notes: string | null
   clear_mode: CurseClearMode
   blocks_questions: boolean
+  // Only the hiders can read it (RLS); the seekers never receive the row.
+  hidden_from_seekers: boolean
   duration_minutes: number | null
   benchmark_value: string | null
   played_by_player_id: string | null
@@ -106,6 +135,45 @@ export interface HideAndSeekActiveCurseRow {
   expires_at: string | null
   cleared_at: string | null
   cleared_by_player_id: string | null
+  effect: ResolvedCurseEffect
+  // Per-effect bookkeeping -- see 0038 and hide-and-seek-play-card.
+  state: CurseState
+}
+
+export interface CurseState {
+  roll?: number
+  fizzled?: boolean
+  remaining?: number
+  banned_keys?: string[]
+  category?: string
+  claimed?: boolean
+  stage?: 'guessing' | 'correct' | 'frozen' | 'window' | 'rewarded'
+  rewarded?: boolean
+  pending?: boolean
+  removed?: number
+  seconds?: number
+  triggered_by?: string
+}
+
+export interface HideAndSeekHidingZoneRow {
+  round_id: string
+  game_id: string
+  team_id: string
+  center_lat: number
+  center_lng: number
+  set_at: string
+}
+
+export interface HideAndSeekHiderPickRow {
+  id: string
+  game_id: string
+  round_id: string
+  team_id: string
+  active_curse_id: string
+  kind: 'trap' | 'prediction'
+  question_key: string
+  created_at: string
+  resolved_at: string | null
 }
 
 // --- Map markup. Validated server-side by hide-and-seek-map-marks. ---
@@ -117,8 +185,8 @@ export type MarkData =
   | { kind: 'half_plane'; data: { a: LngLat; b: LngLat; side: 'left' | 'right' } }
   | { kind: 'circle'; data: { center: LngLat; radius_km: number; shade: 'inside' | 'outside' } }
   | { kind: 'freehand'; data: { points: LngLat[] } }
-  | { kind: 'pin'; data: { at: LngLat; label: string } }
-  | { kind: 'region'; data: { region_set: RegionSetKey; region_id: string; name: string } }
+  // One mark per cross-out action (possibly many regions), so Undo reverts it whole.
+  | { kind: 'region'; data: { region_set: RegionSetKey; region_ids: string[]; names: string[] } }
 
 export type MarkKind = MarkData['kind']
 
@@ -151,15 +219,12 @@ export const DEFAULT_HIDE_AND_SEEK_SETTINGS: HideAndSeekSettings = {
   game_size: 'large',
 }
 
-// A curse is in effect until a seeker clears it ('task'/'deadline'), until its
-// timer runs out ('timer'/'deadline'), or until the round ends ('round' --
-// those have neither, and the board only ever passes the live round's curses).
+/** Still doing something: not cleared, not expired, didn't fizzle on its die roll. */
 export function isCurseActive(curse: HideAndSeekActiveCurseRow, now: number): boolean {
-  if (curse.cleared_at) return false
-  return !curse.expires_at || new Date(curse.expires_at).getTime() > now
+  return curse.state?.fizzled !== true && curseInEffect(curse, now)
 }
 
-/** Seekers can mark these done; the others end on their own. */
+/** Seekers tap "Curse cleared" on these; the others end on their own. */
 export function isCurseClearable(curse: HideAndSeekActiveCurseRow): boolean {
   return curse.clear_mode === 'task' || curse.clear_mode === 'deadline'
 }

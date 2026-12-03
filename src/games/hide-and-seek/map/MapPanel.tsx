@@ -2,14 +2,14 @@ import { useMemo, useState } from 'react'
 import { Button } from '@/components/Button'
 import { TextInput } from '@/components/Field'
 import type { RegionRow } from '@/types/geo'
-import { addMapMark, clearMapMarks, deleteMapMark } from '../api'
+import { addMapMark, clearMapMarks, deleteMapMark, setHidingZone } from '../api'
 import type { HideAndSeekMapMarkRow, LngLat, MarkData, RegionSetKey } from '../types'
-import { describeMark, latitudeLine, longitudeLine } from './geometry'
-import { HideAndSeekMap, type AskPoint } from './HideAndSeekMap'
+import { describeMark, distanceKm, formatDistance, latitudeLine, longitudeLine } from './geometry'
+import { HideAndSeekMap, type AskPoint, type MapZone } from './HideAndSeekMap'
 import { getCurrentLngLat } from './location'
 import { REGION_SET_COLORS } from './style'
 
-type Tool = 'pan' | 'ns' | 'ew' | 'line' | 'circle' | 'region' | 'pen' | 'pin'
+type Tool = 'pan' | 'ns' | 'ew' | 'line' | 'circle' | 'region' | 'pen'
 
 const TOOLS: { id: Tool; label: string; hint: string }[] = [
   { id: 'pan', label: 'Move', hint: '' },
@@ -17,9 +17,8 @@ const TOOLS: { id: Tool; label: string; hint: string }[] = [
   { id: 'ew', label: 'E/W line', hint: 'Tap the map (or use your location) to place a vertical line, then pick which side to rule out.' },
   { id: 'line', label: 'Line', hint: 'Tap two points to draw a line, then pick which side to rule out.' },
   { id: 'circle', label: 'Circle', hint: 'Tap the center (or use your location), set a radius, then rule out inside or outside.' },
-  { id: 'region', label: 'Cross out', hint: 'Tap a region to cross it out. Tap it again to bring it back.' },
+  { id: 'region', label: 'Cross out', hint: 'Tap regions to select them, then cross out the selection -- or everything except it.' },
   { id: 'pen', label: 'Pen', hint: 'Drag to draw. Pinch with two fingers to zoom.' },
-  { id: 'pin', label: 'Pin', hint: 'Tap the map (or use your location) to drop a labeled pin.' },
 ]
 
 const REGION_SET_LABELS: Record<RegionSetKey, string> = { neighborhoods: 'Neighborhoods', districts: 'Districts' }
@@ -65,10 +64,36 @@ interface MapPanelProps {
   askPoints: AskPoint[]
   // Seekers during an active round; everyone else gets overlays + location only.
   editable: boolean
+  // Circles to draw (the hiders' zone for the hiders, no-ask circles for the seekers).
+  zones: MapZone[]
+  // The hiders' controls for placing their hiding zone; null for everyone else.
+  hidingZone: HidingZoneControls | null
+  // Shows the Measure distance tool (the hiders, for answering distance questions).
+  canMeasure: boolean
   onMarksChanged: () => Promise<unknown>
+  onZoneChanged: () => Promise<unknown>
 }
 
-export function MapPanel({ gameId, regions, marks, askPoints, editable, onMarksChanged }: MapPanelProps) {
+export interface HidingZoneControls {
+  radiusMiles: number
+  radiusKm: number
+  isSet: boolean
+  // Why the zone can't be moved right now (seeking started), or null.
+  lockedReason: string | null
+}
+
+export function MapPanel({
+  gameId,
+  regions,
+  marks,
+  askPoints,
+  editable,
+  zones,
+  hidingZone,
+  canMeasure,
+  onMarksChanged,
+  onZoneChanged,
+}: MapPanelProps) {
   const [overlays, setOverlays] = useState(loadOverlays)
   const [tool, setTool] = useState<Tool>('pan')
   const [point, setPoint] = useState<LngLat | null>(null)
@@ -78,13 +103,22 @@ export function MapPanel({ gameId, regions, marks, askPoints, editable, onMarksC
   const [lineSide, setLineSide] = useState<'left' | 'right'>('left')
   const [circleShade, setCircleShade] = useState<'inside' | 'outside'>('outside')
   const [radiusKm, setRadiusKm] = useState('1')
-  const [pinLabel, setPinLabel] = useState('')
   const [regionSet, setRegionSet] = useState<RegionSetKey>('neighborhoods')
+  const [selectedRegionIds, setSelectedRegionIds] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [locating, setLocating] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [placingZone, setPlacingZone] = useState(false)
+  const [zonePoint, setZonePoint] = useState<LngLat | null>(null)
 
   const activeTool = editable ? tool : 'pan'
+  const zoneOpen = hidingZone !== null && hidingZone.lockedReason === null
+  const zoneMode = placingZone && zoneOpen
+  // Measure distance: two tapped points, never saved.
+  const [measuring, setMeasuring] = useState(false)
+  const [measureA, setMeasureA] = useState<LngLat | null>(null)
+  const [measureB, setMeasureB] = useState<LngLat | null>(null)
+  const measureMode = measuring && canMeasure && !zoneMode
   const radius = Number(radiusKm)
   const radiusValid = radius > 0 && radius <= 50
 
@@ -96,19 +130,101 @@ export function MapPanel({ gameId, regions, marks, askPoints, editable, onMarksC
       case 'ew':
         return longitudeLine(point, ewShade)
       case 'line':
-        return point2
-          ? { kind: 'half_plane', data: { a: point, b: point2, side: lineSide } }
-          : { kind: 'pin', data: { at: point, label: '' } }
+        return point2 ? { kind: 'half_plane', data: { a: point, b: point2, side: lineSide } } : null
       case 'circle':
         return radiusValid ? { kind: 'circle', data: { center: point, radius_km: radius, shade: circleShade } } : null
-      case 'pin':
-        return { kind: 'pin', data: { at: point, label: pinLabel.trim() } }
       default:
         return null
     }
-  }, [activeTool, point, point2, nsShade, ewShade, lineSide, circleShade, radius, radiusValid, pinLabel])
+  }, [activeTool, point, point2, nsShade, ewShade, lineSide, circleShade, radius, radiusValid])
 
-  const draftReady = draft !== null && (activeTool !== 'line' || point2 !== null)
+  // The line tool's tapped points, drawn as dots so the first tap shows up
+  // before there's a line to draw.
+  const draftPoints = useMemo<LngLat[]>(
+    () => (activeTool === 'line' ? [point, point2].filter((p): p is LngLat => p !== null) : []),
+    [activeTool, point, point2],
+  )
+
+  const draftReady = draft !== null
+
+  const measureDraft = useMemo<MarkData | null>(
+    () => (measureMode && measureA && measureB ? { kind: 'freehand', data: { points: [measureA, measureB] } } : null),
+    [measureMode, measureA, measureB],
+  )
+  const measurePoints = useMemo<LngLat[]>(
+    () => (measureMode ? [measureA, measureB].filter((p): p is LngLat => p !== null) : []),
+    [measureMode, measureA, measureB],
+  )
+  const measured = measureMode && measureA && measureB ? formatDistance(distanceKm(measureA, measureB)) : null
+
+  function toggleMeasuring() {
+    setMeasuring(!measuring)
+    setMeasureA(null)
+    setMeasureB(null)
+    setPlacingZone(false)
+    setZonePoint(null)
+    setError(null)
+  }
+
+  // First tap starts a new measurement, the second finishes it.
+  function handleMeasureClick(at: LngLat) {
+    if (!measureA || measureB) {
+      setMeasureA(at)
+      setMeasureB(null)
+    } else {
+      setMeasureB(at)
+    }
+  }
+
+  async function measureFromMyLocation() {
+    setLocating(true)
+    setError(null)
+    const at = await getCurrentLngLat()
+    setLocating(false)
+    if (!at) {
+      setError("Couldn't get your location -- tap the map instead.")
+      return
+    }
+    setMeasureA(at)
+    setMeasureB(null)
+  }
+
+  // The hiders' zone preview, drawn with the draft layers until it's saved.
+  const zoneDraft = useMemo<MarkData | null>(
+    () =>
+      zoneMode && zonePoint && hidingZone
+        ? { kind: 'circle', data: { center: zonePoint, radius_km: hidingZone.radiusKm, shade: 'inside' } }
+        : null,
+    [zoneMode, zonePoint, hidingZone],
+  )
+
+  async function zoneAtMyLocation() {
+    setLocating(true)
+    setError(null)
+    const at = await getCurrentLngLat()
+    setLocating(false)
+    if (!at) {
+      setError("Couldn't get your location -- tap the map instead.")
+      return
+    }
+    setZonePoint(at)
+  }
+
+  async function saveZone() {
+    if (!zonePoint) return
+    setBusy(true)
+    setError(null)
+    try {
+      await setHidingZone({ gameId, at: zonePoint })
+      await onZoneChanged()
+      setPlacingZone(false)
+      setZonePoint(null)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to set your hiding zone.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   function toggleOverlay(set: RegionSetKey) {
     const next = { ...overlays, [set]: !overlays[set] }
@@ -120,8 +236,33 @@ export function MapPanel({ gameId, regions, marks, askPoints, editable, onMarksC
     setTool(next)
     setPoint(null)
     setPoint2(null)
+    setSelectedRegionIds([])
     setError(null)
-    if (next === 'region' && !overlays[regionSet]) toggleOverlay(regionSet)
+  }
+
+  const crossedOutIds = useMemo(
+    () => new Set(marks.flatMap((m) => (m.kind === 'region' ? m.data.region_ids : []))),
+    [marks],
+  )
+
+  // Saves one mark for the whole action, so Undo brings it all back at once.
+  function crossOut(exceptSelected: boolean) {
+    const selected = new Set(selectedRegionIds)
+    const targets = regions[regionSet].filter((r) => selected.has(r.id) !== exceptSelected && !crossedOutIds.has(r.id))
+    if (targets.length === 0) {
+      setError('Those are already crossed out.')
+      return
+    }
+    run(async () => {
+      await addMapMark({
+        gameId,
+        mark: {
+          kind: 'region',
+          data: { region_set: regionSet, region_ids: targets.map((r) => r.id), names: targets.map((r) => r.name) },
+        },
+      })
+      setSelectedRegionIds([])
+    })
   }
 
   async function run(action: () => Promise<unknown>) {
@@ -142,7 +283,6 @@ export function MapPanel({ gameId, regions, marks, askPoints, editable, onMarksC
       case 'ns':
       case 'ew':
       case 'circle':
-      case 'pin':
         setPoint(at)
         return
       case 'line':
@@ -159,14 +299,9 @@ export function MapPanel({ gameId, regions, marks, askPoints, editable, onMarksC
           setError(`Tap inside one of the ${REGION_SET_LABELS[regionSet].toLowerCase()}.`)
           return
         }
-        const existing = marks.find((m) => m.kind === 'region' && m.data.region_id === region.id)
-        run(() =>
-          existing
-            ? deleteMapMark({ gameId, markId: existing.id })
-            : addMapMark({
-                gameId,
-                mark: { kind: 'region', data: { region_set: regionSet, region_id: region.id, name: region.name } },
-              }),
+        setError(null)
+        setSelectedRegionIds((ids) =>
+          ids.includes(region.id) ? ids.filter((id) => id !== region.id) : [...ids, region.id],
         )
         return
       }
@@ -195,7 +330,6 @@ export function MapPanel({ gameId, regions, marks, askPoints, editable, onMarksC
       await addMapMark({ gameId, mark: draft })
       setPoint(null)
       setPoint2(null)
-      setPinLabel('')
     })
   }
 
@@ -214,12 +348,34 @@ export function MapPanel({ gameId, regions, marks, askPoints, editable, onMarksC
       </div>
 
       {editable && (
-        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
-          {TOOLS.map((t) => (
-            <Pill key={t.id} active={tool === t.id} onClick={() => selectTool(t.id)}>
-              {t.label}
-            </Pill>
-          ))}
+        <div className="flex items-start gap-2">
+          <div className="-mx-1 flex min-w-0 flex-1 gap-1.5 overflow-x-auto px-1 pb-1">
+            {TOOLS.map((t) => (
+              <Pill key={t.id} active={tool === t.id} onClick={() => selectTool(t.id)}>
+                {t.label}
+              </Pill>
+            ))}
+          </div>
+          <div className="flex shrink-0 gap-1.5">
+            <Button
+              variant="secondary"
+              className="px-3 py-1.5 text-xs"
+              disabled={busy || !latestMark}
+              onClick={() => latestMark && run(() => deleteMapMark({ gameId, markId: latestMark.id }))}
+            >
+              Undo
+            </Button>
+            <Button
+              variant="danger"
+              className="px-3 py-1.5 text-xs"
+              disabled={busy || marks.length === 0}
+              onClick={() => {
+                if (confirm("Clear all of your team's markup for this round?")) run(() => clearMapMarks(gameId))
+              }}
+            >
+              Clear all
+            </Button>
+          </div>
         </div>
       )}
 
@@ -236,7 +392,7 @@ export function MapPanel({ gameId, regions, marks, askPoints, editable, onMarksC
                   color={REGION_SET_COLORS[set]}
                   onClick={() => {
                     setRegionSet(set)
-                    if (!overlays[set]) toggleOverlay(set)
+                    setSelectedRegionIds([])
                   }}
                 >
                   {REGION_SET_LABELS[set]}
@@ -245,7 +401,32 @@ export function MapPanel({ gameId, regions, marks, askPoints, editable, onMarksC
             </div>
           )}
 
-          {['ns', 'ew', 'circle', 'pin'].includes(activeTool) && (
+          {activeTool === 'region' && (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                className="px-3 py-1.5 text-xs"
+                disabled={busy || selectedRegionIds.length === 0}
+                onClick={() => crossOut(false)}
+              >
+                Cross out selected ({selectedRegionIds.length})
+              </Button>
+              <Button
+                variant="secondary"
+                className="px-3 py-1.5 text-xs"
+                disabled={busy || selectedRegionIds.length === 0}
+                onClick={() => crossOut(true)}
+              >
+                Cross out all except selected
+              </Button>
+              {selectedRegionIds.length > 0 && (
+                <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => setSelectedRegionIds([])}>
+                  Clear selection
+                </Button>
+              )}
+            </div>
+          )}
+
+          {['ns', 'ew', 'circle'].includes(activeTool) && (
             <Button variant="secondary" className="px-3 py-1.5 text-xs" onClick={placeAtMyLocation} disabled={locating}>
               {locating ? 'Locating…' : 'Use my location'}
             </Button>
@@ -295,17 +476,7 @@ export function MapPanel({ gameId, regions, marks, askPoints, editable, onMarksC
             </div>
           )}
 
-          {activeTool === 'pin' && (
-            <TextInput
-              value={pinLabel}
-              maxLength={60}
-              onChange={(e) => setPinLabel(e.target.value)}
-              placeholder="Label (optional)"
-              className="py-1.5"
-            />
-          )}
-
-          {['ns', 'ew', 'line', 'circle', 'pin'].includes(activeTool) && (
+          {['ns', 'ew', 'line', 'circle'].includes(activeTool) && (
             <div className="flex gap-2">
               <Button className="px-3 py-1.5 text-xs" onClick={saveDraft} disabled={!draftReady || busy}>
                 {busy ? 'Saving…' : 'Save to map'}
@@ -327,18 +498,112 @@ export function MapPanel({ gameId, regions, marks, askPoints, editable, onMarksC
         </div>
       )}
 
+      {hidingZone && (
+        <div className="space-y-2 rounded-xl border border-border bg-surface p-3 text-sm">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-muted">
+              Hiding zone: {hidingZone.radiusMiles} mi radius
+              {hidingZone.isSet ? ' -- shown in green, only your team sees it.' : ' -- not set yet.'}
+            </p>
+            {zoneOpen && !zoneMode && (
+              <Button
+                variant="secondary"
+                className="shrink-0 px-3 py-1.5 text-xs"
+                onClick={() => {
+                  setMeasuring(false)
+                  setPlacingZone(true)
+                }}
+              >
+                {hidingZone.isSet ? 'Move zone' : 'Set zone'}
+              </Button>
+            )}
+          </div>
+          {hidingZone.lockedReason && <p className="text-xs text-faint">{hidingZone.lockedReason}</p>}
+          {zoneMode && (
+            <>
+              <p className="text-xs text-muted">Tap the map (or use your location) to center your zone, then save it.</p>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" className="px-3 py-1.5 text-xs" onClick={zoneAtMyLocation} disabled={locating}>
+                  {locating ? 'Locating…' : 'Use my location'}
+                </Button>
+                <Button className="px-3 py-1.5 text-xs" onClick={saveZone} disabled={!zonePoint || busy}>
+                  {busy ? 'Saving…' : 'Save zone'}
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="px-3 py-1.5 text-xs"
+                  onClick={() => {
+                    setPlacingZone(false)
+                    setZonePoint(null)
+                  }}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {canMeasure && (
+        <div className="space-y-2 rounded-xl border border-border bg-surface p-3 text-sm">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-muted">
+              {measured ? (
+                <>
+                  Distance: <span className="font-medium text-ink">{measured}</span>
+                </>
+              ) : measureMode ? (
+                measureA ? 'Now tap the second point.' : 'Tap two points on the map, or start from your location.'
+              ) : (
+                'Check the straight-line distance between two points.'
+              )}
+            </p>
+            <Pill active={measureMode} onClick={toggleMeasuring}>
+              Measure distance
+            </Pill>
+          </div>
+          {measureMode && (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" className="px-3 py-1.5 text-xs" onClick={measureFromMyLocation} disabled={locating}>
+                {locating ? 'Locating…' : 'Start from my location'}
+              </Button>
+              {measureA && (
+                <Button
+                  variant="ghost"
+                  className="px-3 py-1.5 text-xs"
+                  onClick={() => {
+                    setMeasureA(null)
+                    setMeasureB(null)
+                  }}
+                >
+                  Clear
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {error && <p className="text-xs text-danger">{error}</p>}
 
       <HideAndSeekMap
         neighborhoods={regions.neighborhoods}
         districts={regions.districts}
-        showNeighborhoods={overlays.neighborhoods}
-        showDistricts={overlays.districts}
+        // The cross-out tool shows its region set only while it's in use;
+        // the Show toggles stay the player's own setting.
+        showNeighborhoods={overlays.neighborhoods || (activeTool === 'region' && regionSet === 'neighborhoods')}
+        showDistricts={overlays.districts || (activeTool === 'region' && regionSet === 'districts')}
         marks={marks}
-        draft={draft}
+        selectedRegionIds={activeTool === 'region' ? selectedRegionIds : undefined}
+        draft={zoneDraft ?? measureDraft ?? draft}
+        draftPoints={measureMode ? measurePoints : draftPoints}
         askPoints={askPoints}
+        zones={zones}
         penActive={activeTool === 'pen'}
-        onMapClick={editable ? handleMapClick : undefined}
+        onMapClick={
+          editable ? handleMapClick : zoneMode ? (at) => setZonePoint(at) : measureMode ? handleMeasureClick : undefined
+        }
         onStroke={editable ? handleStroke : undefined}
         className="h-[55vh] min-h-[320px] w-full"
       />
@@ -348,26 +613,6 @@ export function MapPanel({ gameId, regions, marks, askPoints, editable, onMarksC
           <summary className="flex cursor-pointer items-center justify-between text-xs font-medium tracking-wide text-faint uppercase">
             Team markup ({marks.length})
           </summary>
-          <div className="mt-3 flex gap-2">
-            <Button
-              variant="secondary"
-              className="px-3 py-1.5 text-xs"
-              disabled={busy || !latestMark}
-              onClick={() => latestMark && run(() => deleteMapMark({ gameId, markId: latestMark.id }))}
-            >
-              Undo last
-            </Button>
-            <Button
-              variant="danger"
-              className="px-3 py-1.5 text-xs"
-              disabled={busy}
-              onClick={() => {
-                if (confirm("Clear all of your team's markup for this round?")) run(() => clearMapMarks(gameId))
-              }}
-            >
-              Clear all
-            </Button>
-          </div>
           <ul className="mt-3 space-y-1.5">
             {[...marks].reverse().map((mark) => (
               <li key={mark.id} className="flex items-center justify-between gap-3 text-sm text-ink">
