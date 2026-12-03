@@ -12,8 +12,9 @@
 // `id` is the stable key the game tracks "already asked this round" by --
 // never reuse an old id for a different question. `category` just groups the
 // bank in the UI (in first-appearance order). `answers` gives hiders fixed
-// answer buttons; leave it off for a free-text answer (e.g. photo questions,
-// where the answer is "sent it in the group chat").
+// answer buttons -- photo questions get a single "Photo sent" button, since
+// the photo itself goes in the group chat. Leave it off for a free-text
+// answer (e.g. Tentacles, where the answer is a place).
 //
 // GAME SIZE: the game has two sizes, small and large. `sizes` lists which
 // sizes offer the question; leave it off to offer it in both. Questions that
@@ -55,9 +56,9 @@ const MEASURING = { category: 'Measuring', cost: { draw: 3, keep: 1 }, minutes: 
 const THERMOMETER = { category: 'Thermometer', cost: { draw: 2, keep: 1 }, minutes: 5, answers: ['Hotter', 'Colder'] }
 const RADAR = { category: 'Radar', cost: { draw: 2, keep: 1 }, minutes: 5, answers: ['Yes', 'No'] }
 const TENTACLES = { category: 'Tentacles', cost: { draw: 4, keep: 2 }, minutes: 5, sizes: LARGE_ONLY }
-const PHOTO = { category: 'Photo', cost: { draw: 1, keep: 1 }, minutes: 10 }
+const PHOTO = { category: 'Photo', cost: { draw: 1, keep: 1 }, minutes: 10, answers: ['Photo sent'] }
 
-const SEND_IN_CHAT = 'Send it in the group chat, then answer here once it is sent.'
+const SEND_IN_CHAT = 'The hiders send it in the group chat, then tap "Photo sent" here.'
 
 function matching(id: string, thing: string): HideAndSeekQuestion {
   return { ...MATCHING, id: `matching-${id}`, prompt: `Is your nearest ${thing} the same as my nearest ${thing}?` }
