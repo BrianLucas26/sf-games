@@ -11,18 +11,32 @@ import {
   requireRole,
   requireSeekingStarted,
 } from '../_shared/hideAndSeek.ts'
+import {
+  afterAsk,
+  checkAsk,
+  loadGameSize,
+  loadRoundCurses,
+  loadRoundQuestions,
+  type QuestionRow,
+} from '../_shared/hideAndSeekCards.ts'
 import { fillPrompt, HIDE_AND_SEEK_QUESTIONS } from '../../../content/hide-and-seek-questions.ts'
 
 function isCoordinate(value: unknown, limit: number): value is number {
   return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= limit
 }
 
+// What the seekers can tick when a curse needs them to vouch for where they
+// are (Urban Explorer, Freewheeler).
+const CONFIRMATIONS = new Set(['not_on_transit', 'on_moving_transit'])
+
 // Seekers ask one question from the bank. Refused while the hiding period is
-// running, while an earlier question is still unanswered, while a blocking
-// curse is active, while a find is awaiting confirmation, or if the question
-// was already asked this round. The last two DB-level guards
+// running, while an earlier question is still unanswered, while a find is
+// awaiting confirmation, if the question was already used this round, or if
+// any live curse forbids it (see checkAsk). The DB-level guards
 // (unique (round_id, question_key) and the one-pending partial index) are
-// what actually make this safe against two seekers tapping at once.
+// what actually make this safe against two seekers tapping at once. Once the
+// question is in, afterAsk() applies every curse that reacts to it (vetoes,
+// randomizes, extra draws, a free question, Soothsayer, Spotty Memory).
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders })
 
@@ -35,12 +49,13 @@ Deno.serve(async (req) => {
       return json({ error: 'Too many requests -- slow down.' }, 429)
     }
 
-    const { game_id, question_key, input, lat, lng } = await readBody<{
+    const { game_id, question_key, input, lat, lng, confirmations } = await readBody<{
       game_id: string
       question_key: string
       input: string
       lat: number
       lng: number
+      confirmations: string[]
     }>(req)
     if (!game_id || !question_key) return json({ error: 'game_id and question_key are required.' }, 400)
 
@@ -56,15 +71,9 @@ Deno.serve(async (req) => {
     const ctx = await loadRoundContext(admin, game_id, user.id)
     requireRole(ctx, 'seeker')
 
-    if (question.sizes) {
-      const { data: state } = await admin
-        .from('hide_and_seek_game_state')
-        .select('game_size')
-        .eq('game_id', game_id)
-        .maybeSingle()
-      if (!state || !question.sizes.includes(state.game_size)) {
-        return json({ error: "That question isn't available at this game size." }, 400)
-      }
+    const size = await loadGameSize(admin, game_id)
+    if (question.sizes && !question.sizes.includes(size)) {
+      return json({ error: "That question isn't available at this game size." }, 400)
     }
     requireActiveRound(ctx.round)
     requireSeekingStarted(ctx.round)
@@ -72,20 +81,19 @@ Deno.serve(async (req) => {
       return json({ error: 'Waiting on the hiders to confirm your find.' }, 400)
     }
 
-    const nowIso = new Date().toISOString()
-    const { data: blocking } = await admin
-      .from('hide_and_seek_active_curses')
-      .select('name')
-      .eq('round_id', ctx.round.id)
-      .eq('blocks_questions', true)
-      .is('cleared_at', null)
-      .or(`expires_at.is.null,expires_at.gt."${nowIso}"`)
-      .limit(1)
-    if (blocking && blocking.length > 0) {
-      return json({ error: `You're cursed: ${blocking[0].name}. Clear it before asking another question.` }, 400)
-    }
-
     const hasLocation = isCoordinate(lat, 90) && isCoordinate(lng, 180)
+    const [curses, roundQuestions] = await Promise.all([
+      loadRoundCurses(admin, ctx.round.id),
+      loadRoundQuestions(admin, ctx.round.id),
+    ])
+    checkAsk({
+      round: ctx.round,
+      question,
+      curses,
+      roundQuestions,
+      location: hasLocation ? { lat, lng } : null,
+      confirmations: new Set(Array.isArray(confirmations) ? confirmations.filter((c) => CONFIRMATIONS.has(c)) : []),
+    })
 
     const { data: row, error } = await admin
       .from('hide_and_seek_questions')
@@ -118,7 +126,8 @@ Deno.serve(async (req) => {
       return json({ error: error.message }, 500)
     }
 
-    return json({ question: row })
+    const saved = await afterAsk(admin, { gameId: game_id, round: ctx.round, size, row: row as QuestionRow, curses })
+    return json({ question: saved })
   } catch (err) {
     if (err instanceof HttpError) return json({ error: err.message }, err.status)
     return json({ error: err instanceof Error ? err.message : 'Unexpected error' }, 500)

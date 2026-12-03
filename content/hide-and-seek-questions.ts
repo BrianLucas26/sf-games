@@ -33,7 +33,7 @@
 // hide-and-seek-ask-question copies prompt/category/answers/cost onto that
 // game's hide_and_seek_questions row when a question is asked, so editing
 // this list never changes a question already asked in a game in progress.
-import type { HideAndSeekGameSize } from './hide-and-seek-curses.ts'
+import type { HideAndSeekGameSize } from './hide-and-seek-rules.ts'
 
 export interface HideAndSeekCost {
   draw: number

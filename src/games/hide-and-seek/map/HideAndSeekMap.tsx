@@ -3,7 +3,7 @@ import mapboxgl, { type ExpressionSpecification } from 'mapbox-gl'
 import 'mapbox-gl/dist/mapbox-gl.css'
 import type { RegionRow } from '@/types/geo'
 import type { HideAndSeekMapMarkRow, LngLat, MarkData, RegionSetKey } from '../types'
-import { markToFeatures } from './geometry'
+import { circleRing, markToFeatures } from './geometry'
 import { REGION_SET_COLORS } from './style'
 
 const mapboxToken = import.meta.env.VITE_MAPBOX_TOKEN
@@ -14,6 +14,7 @@ if (mapboxToken) {
 const REGION_SETS: RegionSetKey[] = ['neighborhoods', 'districts']
 const MARK_COLOR = '#f5c542'
 const DRAFT_COLOR = '#d97757'
+const ZONE_COLORS: Record<MapZone['kind'], string> = { hiding: '#4ade80', exclusion: '#f87171' }
 const LABEL_FONT = ['DIN Pro Medium', 'Arial Unicode MS Regular']
 // Ask-point labels are few and matter more than any street or region name,
 // so they never lose Mapbox's label collision.
@@ -28,6 +29,14 @@ export interface AskPoint {
   label: string
 }
 
+// Circles drawn under the markup: the hiders' own hiding zone (hiders only)
+// and Plagued Word's no-ask circles (seekers).
+export interface MapZone {
+  center: LngLat
+  radiusKm: number
+  kind: 'hiding' | 'exclusion'
+}
+
 export interface HideAndSeekMapProps {
   neighborhoods: RegionRow[]
   districts: RegionRow[]
@@ -40,6 +49,7 @@ export interface HideAndSeekMapProps {
   // Tapped points of an in-progress shape, drawn as dots.
   draftPoints?: LngLat[]
   askPoints?: AskPoint[]
+  zones?: MapZone[]
   // While true, one-finger / mouse drags draw a stroke instead of panning.
   penActive?: boolean
   onMapClick?: (at: LngLat, hit: Partial<Record<RegionSetKey, RegionRow>>) => void
@@ -81,6 +91,28 @@ function setData(map: mapboxgl.Map, sourceId: string, data: GeoJSON.FeatureColle
 const EMPTY = collection([])
 const NO_POINTS: LngLat[] = []
 const NO_IDS: string[] = []
+const NO_ZONES: MapZone[] = []
+
+function zoneFeatures(zones: MapZone[]): GeoJSON.FeatureCollection {
+  return collection(
+    zones.flatMap((zone): GeoJSON.Feature[] => {
+      const ring = circleRing(zone.center, zone.radiusKm)
+      const properties = { kind: zone.kind }
+      return [
+        { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[...ring].reverse()] }, properties },
+        { type: 'Feature', geometry: { type: 'LineString', coordinates: ring }, properties },
+      ]
+    }),
+  )
+}
+
+const ZONE_COLOR_EXPR: ExpressionSpecification = [
+  'match',
+  ['get', 'kind'],
+  'hiding',
+  ZONE_COLORS.hiding,
+  ZONE_COLORS.exclusion,
+]
 
 // Selected (cross-out tool) and crossed-out regions stay tinted even while
 // their overlay is hidden; only the faint base tint follows the Show toggle.
@@ -112,6 +144,7 @@ export function HideAndSeekMap({
   draft = null,
   draftPoints = NO_POINTS,
   askPoints = [],
+  zones = NO_ZONES,
   penActive = false,
   onMapClick,
   onStroke,
@@ -206,6 +239,22 @@ export function HideAndSeekMap({
         filter: ['==', ['get', 'role'], 'line'],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { 'line-color': MARK_COLOR, 'line-width': 2.5 },
+      })
+
+      map.addSource('zones', { type: 'geojson', data: EMPTY })
+      map.addLayer({
+        id: 'zones-fill',
+        type: 'fill',
+        source: 'zones',
+        filter: ['==', ['geometry-type'], 'Polygon'],
+        paint: { 'fill-color': ZONE_COLOR_EXPR, 'fill-opacity': 0.12 },
+      })
+      map.addLayer({
+        id: 'zones-line',
+        type: 'line',
+        source: 'zones',
+        filter: ['==', ['geometry-type'], 'LineString'],
+        paint: { 'line-color': ZONE_COLOR_EXPR, 'line-width': 2, 'line-dasharray': [3, 2] },
       })
 
       map.addSource('draft', { type: 'geojson', data: EMPTY })
@@ -395,6 +444,12 @@ export function HideAndSeekMap({
       ),
     )
   }, [askPoints, mapLoaded])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !mapLoaded) return
+    setData(map, 'zones', zoneFeatures(zones))
+  }, [zones, mapLoaded])
 
   // Pen mode: stop one-finger drags from panning the map (or scrolling the
   // page on mobile) so they can draw instead. Two-finger pinch still zooms.

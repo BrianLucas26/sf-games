@@ -6,14 +6,17 @@ import type {
   HideAndSeekCurseOfferRow,
   HideAndSeekGameStateRow,
   HideAndSeekHandCardRow,
+  HideAndSeekHiderPickRow,
+  HideAndSeekHidingZoneRow,
   HideAndSeekMapMarkRow,
   HideAndSeekQuestionRow,
   HideAndSeekRoundRow,
 } from '../types'
 
 // Everything the board watches live. Public tables (game state, rounds,
-// questions, played curses) stream to everyone; the hiders' hand/draws and
-// the seekers' map markup are RLS-scoped to the caller's own team (see 0037),
+// questions, played curses) stream to everyone; the hiders' hand/draws,
+// hiding zone, and secret picks, and the seekers' map markup, are RLS-scoped
+// to the caller's own team (see 0037/0038),
 // so the same unfiltered-by-team subscription only ever delivers your own
 // team's rows.
 //
@@ -30,6 +33,8 @@ export function useHideAndSeekRealtime(gameId: string) {
   const [handCards, setHandCards] = useState<HideAndSeekHandCardRow[]>([])
   const [offers, setOffers] = useState<HideAndSeekCurseOfferRow[]>([])
   const [mapMarks, setMapMarks] = useState<HideAndSeekMapMarkRow[]>([])
+  const [zones, setZones] = useState<HideAndSeekHidingZoneRow[]>([])
+  const [picks, setPicks] = useState<HideAndSeekHiderPickRow[]>([])
   const [loading, setLoading] = useState(true)
 
   const loadGameState = useCallback(async () => {
@@ -69,13 +74,18 @@ export function useHideAndSeekRealtime(gameId: string) {
     if (data) setActiveCurses(data)
   }, [gameId])
 
+  // The hiders' private state: hand, pending draws, zone, and secret picks.
   const loadHand = useCallback(async () => {
-    const [cards, pendingOffers] = await Promise.all([
+    const [cards, pendingOffers, zoneRows, pickRows] = await Promise.all([
       supabase.from('hide_and_seek_hand_cards').select('*').eq('game_id', gameId).order('drawn_at'),
       supabase.from('hide_and_seek_curse_offers').select('*').eq('game_id', gameId).order('created_at'),
+      supabase.from('hide_and_seek_hiding_zones').select('*').eq('game_id', gameId),
+      supabase.from('hide_and_seek_hider_picks').select('*').eq('game_id', gameId).order('created_at'),
     ])
     if (cards.data) setHandCards(cards.data)
     if (pendingOffers.data) setOffers(pendingOffers.data)
+    if (zoneRows.data) setZones(zoneRows.data)
+    if (pickRows.data) setPicks(pickRows.data)
   }, [gameId])
 
   const loadMapMarks = useCallback(async () => {
@@ -109,6 +119,8 @@ export function useHideAndSeekRealtime(gameId: string) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'hide_and_seek_active_curses', filter }, loadActiveCurses)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'hide_and_seek_hand_cards', filter }, loadHand)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'hide_and_seek_curse_offers', filter }, loadHand)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'hide_and_seek_hiding_zones', filter }, loadHand)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'hide_and_seek_hider_picks', filter }, loadHand)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'hide_and_seek_map_marks', filter }, loadMapMarks)
       .subscribe()
 
@@ -120,8 +132,8 @@ export function useHideAndSeekRealtime(gameId: string) {
   // After any round transition (find confirmed, seek cap, next round
   // started) several tables change at once -- one call re-reads them all.
   const refreshAll = useCallback(
-    () => Promise.all([loadGameState(), loadGameStatus(), loadRounds(), loadHand()]),
-    [loadGameState, loadGameStatus, loadRounds, loadHand],
+    () => Promise.all([loadGameState(), loadGameStatus(), loadRounds(), loadQuestions(), loadActiveCurses(), loadHand()]),
+    [loadGameState, loadGameStatus, loadRounds, loadQuestions, loadActiveCurses, loadHand],
   )
 
   return {
@@ -133,6 +145,8 @@ export function useHideAndSeekRealtime(gameId: string) {
     handCards,
     offers,
     mapMarks,
+    zones,
+    picks,
     loading,
     refreshAll,
     refreshRounds: loadRounds,

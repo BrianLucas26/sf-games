@@ -78,7 +78,7 @@ Deno.serve(async (req) => {
       return json({ error: 'Game size must be small or large.' }, 400)
     }
     if (fullDeckKeys().length === 0) {
-      return json({ error: 'The curse deck is empty -- add curses to content/hide-and-seek-curses.ts.' }, 500)
+      return json({ error: 'The deck is empty -- add cards to the content/hide-and-seek-*.ts files.' }, 500)
     }
 
     const { error: stateError } = await admin.from('hide_and_seek_game_state').insert({

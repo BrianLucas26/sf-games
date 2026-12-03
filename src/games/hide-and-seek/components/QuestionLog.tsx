@@ -3,7 +3,8 @@ import { Button } from '@/components/Button'
 import { TextInput } from '@/components/Field'
 import { formatCost, HIDE_AND_SEEK_QUESTIONS } from '../../../../content/hide-and-seek-questions'
 import { answerQuestion } from '../api'
-import type { HideAndSeekQuestionRow, HideAndSeekRole } from '../types'
+import { rewardPreview } from '../cardRules'
+import type { HideAndSeekActiveCurseRow, HideAndSeekQuestionRow, HideAndSeekRole, HideAndSeekRoundRow } from '../types'
 
 interface QuestionLogProps {
   gameId: string
@@ -12,16 +13,30 @@ interface QuestionLogProps {
   questions: HideAndSeekQuestionRow[]
   show?: 'all' | 'pending' | 'answered'
   myRole: HideAndSeekRole | null
+  round: HideAndSeekRoundRow
+  // This round's curses, for the reward preview (Divine Blessing keeps all).
+  curses: HideAndSeekActiveCurseRow[]
+  now: number
   playerNames: Record<string, string>
   onAnswered: () => Promise<unknown>
 }
 
-function AnswerForm({ gameId, question, onAnswered }: { gameId: string; question: HideAndSeekQuestionRow; onAnswered: () => Promise<unknown> }) {
+interface AnswerFormProps {
+  gameId: string
+  question: HideAndSeekQuestionRow
+  round: HideAndSeekRoundRow
+  curses: HideAndSeekActiveCurseRow[]
+  now: number
+  onAnswered: () => Promise<unknown>
+}
+
+function AnswerForm({ gameId, question, round, curses, now, onAnswered }: AnswerFormProps) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Display only -- looked up live since the asked row doesn't snapshot it.
   const minutes = HIDE_AND_SEEK_QUESTIONS.find((q) => q.id === question.question_key)?.minutes
+  const reward = rewardPreview(round, question, curses, now)
 
   async function submit(answer: string) {
     if (!answer.trim()) return
@@ -62,7 +77,7 @@ function AnswerForm({ gameId, question, onAnswered }: { gameId: string; question
       )}
       <p className="text-xs text-faint">
         {minutes !== undefined && `You have ${minutes} minutes to answer. `}
-        Answering earns you a curse draw ({formatCost({ draw: question.draw_count, keep: question.keep_count })}).
+        {reward.reason ?? `Answering earns you a card draw (${formatCost({ draw: reward.draw, keep: reward.keep })}).`}
       </p>
       {error && <p className="text-xs text-danger">{error}</p>}
     </div>
@@ -71,7 +86,7 @@ function AnswerForm({ gameId, question, onAnswered }: { gameId: string; question
 
 // Every question asked this round with its answer. For the hiders, the
 // unanswered one (there's at most one) gets the answer controls inline.
-export function QuestionLog({ gameId, questions, show = 'all', myRole, playerNames, onAnswered }: QuestionLogProps) {
+export function QuestionLog({ gameId, questions, show = 'all', myRole, round, curses, now, playerNames, onAnswered }: QuestionLogProps) {
   const numbered = questions
     .map((q, i) => ({ q, n: i + 1 }))
     .filter(({ q }) => (show === 'pending' ? !q.answered_at : show === 'answered' ? Boolean(q.answered_at) : true))
@@ -114,10 +129,22 @@ export function QuestionLog({ gameId, questions, show = 'all', myRole, playerNam
                 <p className="mt-1 text-xs text-faint">
                   {asker ? `Asked by ${asker}` : 'Asked'}
                   {q.asked_from_lat !== null ? ` · from Q${n} on the map` : ''}
+                  {q.is_free ? ' · free question' : ''}
                 </p>
-                {pending ? (
+                {q.notes.length > 0 && (
+                  <ul className="mt-1.5 space-y-0.5">
+                    {q.notes.map((note, i) => (
+                      <li key={i} className="text-xs text-accent">
+                        {note}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {q.vetoed ? (
+                  <p className="mt-2 text-sm text-muted">Vetoed -- no answer, and the question stays used.</p>
+                ) : pending ? (
                   myRole === 'hider' ? (
-                    <AnswerForm gameId={gameId} question={q} onAnswered={onAnswered} />
+                    <AnswerForm gameId={gameId} question={q} round={round} curses={curses} now={now} onAnswered={onAnswered} />
                   ) : (
                     <p className="mt-2 text-sm text-muted">Waiting for the hiders to answer…</p>
                   )

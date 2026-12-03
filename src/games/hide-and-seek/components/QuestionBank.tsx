@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react'
 import { Button } from '@/components/Button'
 import { TextInput } from '@/components/Field'
 import { formatCost, questionsForSize, type HideAndSeekQuestion } from '../../../../content/hide-and-seek-questions'
-import { askQuestion } from '../api'
+import { askQuestion, type AskConfirmation } from '../api'
+import type { AskLocks } from '../cardRules'
 import { getCurrentLngLat } from '../map/location'
 import type { HideAndSeekGameSize } from '../types'
 
@@ -12,6 +13,8 @@ interface QuestionBankProps {
   askedKeys: Set<string>
   // Why asking is locked right now (hiding period, pending answer, curse, ...), or null.
   lockedReason: string | null
+  // Per-question locks and ask-time checkboxes from the curses in play.
+  locks: AskLocks
   onAsked: () => Promise<unknown>
 }
 
@@ -20,11 +23,13 @@ interface QuestionBankProps {
 const LOCATION_TIMEOUT_MS = 5000
 
 // The seekers' question bank for this game's size, grouped by category. A
-// question grays out once asked this round. Tapping one expands it; a second
-// explicit tap asks it, so a stray tap on a phone can't burn a question.
-export function QuestionBank({ gameId, gameSize, askedKeys, lockedReason, onAsked }: QuestionBankProps) {
+// question grays out once asked this round (or once a curse takes it off the
+// table). Tapping one expands it; a second explicit tap asks it, so a stray
+// tap on a phone can't burn a question.
+export function QuestionBank({ gameId, gameSize, askedKeys, lockedReason, locks, onAsked }: QuestionBankProps) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [input, setInput] = useState('')
+  const [confirmed, setConfirmed] = useState<Set<AskConfirmation>>(new Set())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -41,14 +46,35 @@ export function QuestionBank({ gameId, gameSize, askedKeys, lockedReason, onAske
   function select(key: string | null) {
     setSelectedKey(key)
     setInput('')
+    setConfirmed(new Set())
   }
+
+  // Why one question can't be asked right now, beyond the board-wide lock.
+  function blockedReason(q: HideAndSeekQuestion): string | null {
+    if (askedKeys.has(q.id)) return 'Asked'
+    const banned = locks.banned.get(q.id)
+    if (banned) return banned
+    if (locks.disabledCategory?.category === q.category) return `Off: ${locks.disabledCategory.by}`
+    return null
+  }
+
+  const unconfirmed = locks.confirmations.filter((c) => !confirmed.has(c.key))
 
   async function ask(question: HideAndSeekQuestion) {
     setBusy(true)
     setError(null)
     try {
       const location = await getCurrentLngLat(LOCATION_TIMEOUT_MS)
-      await askQuestion({ gameId, questionKey: question.id, input: question.input ? input : undefined, location })
+      if (!location && locks.needsLocation) {
+        throw new Error(`${locks.needsLocation} needs your location to check where you're asking from. Turn on location and try again.`)
+      }
+      await askQuestion({
+        gameId,
+        questionKey: question.id,
+        input: question.input ? input : undefined,
+        location,
+        confirmations: [...confirmed],
+      })
       select(null)
       await onAsked()
     } catch (err) {
@@ -58,7 +84,7 @@ export function QuestionBank({ gameId, gameSize, askedKeys, lockedReason, onAske
     }
   }
 
-  const remaining = available.filter((q) => !askedKeys.has(q.id)).length
+  const remaining = available.filter((q) => !blockedReason(q)).length
 
   return (
     <div className="rounded-xl border border-border bg-surface p-4">
@@ -76,7 +102,8 @@ export function QuestionBank({ gameId, gameSize, askedKeys, lockedReason, onAske
             <p className="mb-1.5 text-xs font-medium text-muted">{category}</p>
             <ul className="space-y-1.5">
               {questions.map((q) => {
-                const asked = askedKeys.has(q.id)
+                const blocked = blockedReason(q)
+                const asked = blocked !== null
                 const selected = selectedKey === q.id && !asked
                 return (
                   <li key={q.id}>
@@ -93,8 +120,8 @@ export function QuestionBank({ gameId, gameSize, askedKeys, lockedReason, onAske
                       }`}
                     >
                       <span className="flex items-start justify-between gap-3">
-                        <span className={asked ? 'line-through' : ''}>{q.prompt.replace('{input}', '___')}</span>
-                        <span className="shrink-0 text-xs text-muted">{asked ? 'Asked' : formatCost(q.cost)}</span>
+                        <span className={blocked === 'Asked' ? 'line-through' : ''}>{q.prompt.replace('{input}', '___')}</span>
+                        <span className="shrink-0 text-right text-xs text-muted">{blocked ?? formatCost(q.cost)}</span>
                       </span>
                     </button>
                     {selected && (
@@ -110,9 +137,37 @@ export function QuestionBank({ gameId, gameSize, askedKeys, lockedReason, onAske
                             onChange={(e) => setInput(e.target.value)}
                           />
                         )}
+                        {locks.confirmations.map((c) => (
+                          <label key={c.key} className="flex items-start gap-2 text-xs text-ink">
+                            <input
+                              type="checkbox"
+                              className="mt-0.5"
+                              checked={confirmed.has(c.key)}
+                              onChange={(e) => {
+                                const next = new Set(confirmed)
+                                if (e.target.checked) next.add(c.key)
+                                else next.delete(c.key)
+                                setConfirmed(next)
+                              }}
+                            />
+                            <span>
+                              {c.label} <span className="text-faint">({c.by})</span>
+                            </span>
+                          </label>
+                        ))}
+                        {locks.needsLocation && (
+                          <p className="text-xs text-faint">
+                            {locks.needsLocation}: your location is checked against the circles on the map.
+                          </p>
+                        )}
                         <Button
                           className="w-full"
-                          disabled={busy || Boolean(lockedReason) || (Boolean(q.input) && !input.trim())}
+                          disabled={
+                            busy ||
+                            Boolean(lockedReason) ||
+                            unconfirmed.length > 0 ||
+                            (Boolean(q.input) && !input.trim())
+                          }
                           onClick={() => ask(q)}
                         >
                           {busy ? 'Asking…' : 'Ask this question'}

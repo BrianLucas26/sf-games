@@ -1,6 +1,6 @@
 import { formatCountdown } from '@/lib/time'
 import type { TeamRow } from '@/types/database'
-import { liveHideSeconds } from '../clock'
+import { liveHideSeconds, roundBonusSeconds, roundScoreSeconds } from '../clock'
 import type { HideAndSeekGameStateRow, HideAndSeekRoundRow } from '../types'
 
 interface HideAndSeekStandingsProps {
@@ -18,12 +18,14 @@ const WIN_CONDITION_LABEL = {
 } as const
 
 // Per-round hide times plus each team's score under the game's win
-// condition. The live round's time ticks along with the board clock.
+// condition. A round scores its hide time plus its bonus time (held time
+// bonuses at the end, plus anything awarded mid-round). The live round's
+// time ticks along with the board clock.
 export function HideAndSeekStandings({ teams, rounds, gameState, teamColorById, gameEnded, now }: HideAndSeekStandingsProps) {
   const winner = teams.find((t) => t.id === gameState.winner_team_id)
 
   const scoreFor = (teamId: string) => {
-    const times = rounds.filter((r) => r.hider_team_id === teamId).map((r) => liveHideSeconds(r, now))
+    const times = rounds.filter((r) => r.hider_team_id === teamId).map((r) => roundScoreSeconds(r, now))
     if (times.length === 0) return 0
     return gameState.win_condition === 'longest_single' ? Math.max(...times) : times.reduce((a, b) => a + b, 0)
   }
@@ -51,13 +53,14 @@ export function HideAndSeekStandings({ teams, rounds, gameState, teamColorById, 
             <tr className="text-left text-faint">
               <th className="pb-1.5 font-medium">Round</th>
               <th className="pb-1.5 font-medium">Hiders</th>
-              <th className="pb-1.5 text-right font-medium">Hide time</th>
+              <th className="pb-1.5 text-right font-medium">Hide + bonus</th>
             </tr>
           </thead>
           <tbody>
             {rounds.map((round) => {
               const hiders = teams.find((t) => t.id === round.hider_team_id)
               const hidingNow = round.status === 'active' && now < new Date(round.hiding_ends_at).getTime()
+              const bonus = roundBonusSeconds(round)
               return (
                 <tr key={round.id} className="border-t border-border text-muted">
                   <td className="py-1.5">{round.round_number}</td>
@@ -68,6 +71,7 @@ export function HideAndSeekStandings({ teams, rounds, gameState, teamColorById, 
                     ) : (
                       <>
                         <span className="text-ink">{formatCountdown(liveHideSeconds(round, now))}</span>
+                        {bonus > 0 && <span className="text-accent"> +{formatCountdown(bonus)}</span>}
                         {round.status === 'active' && ' (live)'}
                         {round.end_reason === 'time_cap' && ' (limit)'}
                       </>

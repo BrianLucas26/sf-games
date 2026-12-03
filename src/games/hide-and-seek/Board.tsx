@@ -4,17 +4,20 @@ import { useCurrentPlayer } from '@/hooks/useCurrentPlayer'
 import { useNow } from '@/hooks/useNow'
 import { TEAM_COLORS } from '@/lib/teamColors'
 import type { PlayerRow, TeamRow } from '@/types/database'
+import { effectiveHandLimit, hidingZoneRadiusMiles, KM_PER_MILE } from '../../../content/hide-and-seek-rules'
 import { resolveRound } from './api'
+import { askLocks, bonusMultiplier, exclusionZones, heldBonusMinutes } from './cardRules'
 import { ActiveCurses } from './components/ActiveCurses'
 import { CurseHand } from './components/CurseHand'
 import { HideAndSeekStandings } from './components/HideAndSeekStandings'
+import { HiderCurseActions } from './components/HiderCurseActions'
 import { QuestionBank } from './components/QuestionBank'
 import { QuestionLog } from './components/QuestionLog'
 import { RoundStatus } from './components/RoundStatus'
 import { useHideAndSeekRealtime } from './hooks/useHideAndSeekRealtime'
 import { useRegionSets } from './hooks/useRegionSets'
-import type { AskPoint } from './map/HideAndSeekMap'
-import { MapPanel } from './map/MapPanel'
+import type { AskPoint, MapZone } from './map/HideAndSeekMap'
+import { MapPanel, type HidingZoneControls } from './map/MapPanel'
 import { isCurseActive, type HideAndSeekRole } from './types'
 
 // A client retries the seek-limit fast path at most this often while its
@@ -32,6 +35,8 @@ export function Board({ gameId }: { gameId: string }) {
     handCards,
     offers,
     mapMarks,
+    zones,
+    picks,
     loading,
     refreshAll,
     refreshQuestions,
@@ -83,10 +88,13 @@ export function Board({ gameId }: { gameId: string }) {
   const roundCards = useMemo(() => (round ? handCards.filter((c) => c.round_id === round.id) : []), [handCards, round])
   const roundOffers = useMemo(() => (round ? offers.filter((o) => o.round_id === round.id) : []), [offers, round])
   const roundMarks = useMemo(() => (round ? mapMarks.filter((m) => m.round_id === round.id) : []), [mapMarks, round])
-  const cursesInEffect =
-    round && round.status === 'active'
-      ? activeCurses.filter((c) => c.round_id === round.id && isCurseActive(c, now))
-      : []
+  const roundCurses = useMemo(
+    () => (round ? activeCurses.filter((c) => c.round_id === round.id) : []),
+    [activeCurses, round],
+  )
+  const roundPicks = useMemo(() => (round ? picks.filter((p) => p.round_id === round.id) : []), [picks, round])
+  const myZone = round ? zones.find((z) => z.round_id === round.id) : undefined
+  const cursesInEffect = round && round.status === 'active' ? roundCurses.filter((c) => isCurseActive(c, now)) : []
 
   const askPoints = useMemo<AskPoint[]>(
     () =>
@@ -98,7 +106,29 @@ export function Board({ gameId }: { gameId: string }) {
     [roundQuestions],
   )
 
-  const askedKeys = useMemo(() => new Set(roundQuestions.map((q) => q.question_key)), [roundQuestions])
+  // A randomized question uses up both the one asked and the one it became.
+  const askedKeys = useMemo(
+    () =>
+      new Set(
+        roundQuestions.flatMap((q) => (q.randomized_from_key ? [q.question_key, q.randomized_from_key] : [q.question_key])),
+      ),
+    [roundQuestions],
+  )
+
+  // Map circles, recomputed only when the set of live no-ask curses (or the
+  // hiders' zone) changes rather than on every clock tick.
+  const liveExclusionIds = cursesInEffect
+    .filter((c) => c.effect.kind === 'question_exclusion')
+    .map((c) => c.id)
+    .join(',')
+  const zoneRadiusKm = round && gameState ? hidingZoneRadiusMiles(gameState.game_size, round.zone_factor ?? 1) * KM_PER_MILE : 0
+  const mapZones = useMemo<MapZone[]>(() => {
+    if (myRole === 'hider') {
+      return myZone ? [{ center: [myZone.center_lng, myZone.center_lat], radiusKm: zoneRadiusKm, kind: 'hiding' }] : []
+    }
+    const live = roundCurses.filter((c) => liveExclusionIds.split(',').includes(c.id))
+    return exclusionZones(live, roundQuestions).map((z) => ({ ...z, kind: 'exclusion' as const }))
+  }, [myRole, myZone, zoneRadiusKm, roundCurses, liveExclusionIds, roundQuestions])
 
   // Seek-limit fast path: whoever's clock hits zero first ends the round
   // rather than waiting up to a minute for hide_and_seek_tick().
@@ -132,14 +162,38 @@ export function Board({ gameId }: { gameId: string }) {
 
   const roundActive = round.status === 'active'
   const hidingPeriod = roundActive && now < new Date(round.hiding_ends_at).getTime()
+  const moving = roundActive && Boolean(round.hiders_moving_since)
   const pendingQuestion = roundQuestions.find((q) => !q.answered_at)
   const blockingCurse = cursesInEffect.find((c) => c.blocks_questions)
+  const locks = askLocks(roundCurses, now)
+  const handLimit = effectiveHandLimit(gameState.hand_limit, round.extra_hand_limit ?? 0, roundCurses)
+  const multiplier = bonusMultiplier(roundCurses)
+  const heldBonusSeconds =
+    myRole === 'hider'
+      ? Math.floor(heldBonusMinutes(roundCards) * 60 * multiplier) + (round.award_seconds ?? 0)
+      : 0
+  // What the hiders can't pick for a ban, trap or prediction: already asked
+  // (or randomized away) and already banned.
+  const hiderExcludedKeys = new Set([...askedKeys, ...locks.banned.keys()])
+
+  const hidingZone: HidingZoneControls | null =
+    myRole === 'hider' && roundActive
+      ? {
+          radiusMiles: hidingZoneRadiusMiles(gameState.game_size, round.zone_factor ?? 1),
+          radiusKm: zoneRadiusKm,
+          isSet: Boolean(myZone),
+          lockedReason:
+            hidingPeriod || moving ? null : 'Locked now that seeking has started -- a Move power-up lets you pick a new one.',
+        }
+      : null
 
   const lockedReason = !roundActive
     ? 'This round is over.'
     : hidingPeriod
       ? 'Questions open when the hiding period ends.'
-      : round.found_claimed_at
+      : moving
+        ? "The hiders are moving to a new zone -- stay put until they've set it."
+        : round.found_claimed_at
         ? 'Waiting on the hiders to confirm your find.'
         : pendingQuestion
           ? 'Waiting for the hiders to answer your last question.'
@@ -160,10 +214,19 @@ export function Board({ gameId }: { gameId: string }) {
         myRole={myRole}
         gameEnded={gameEnded}
         now={now}
+        zoneSet={Boolean(myZone)}
+        heldBonusSeconds={heldBonusSeconds}
         onChanged={refreshAll}
       />
 
-      <ActiveCurses gameId={gameId} curses={cursesInEffect} myRole={myRole} onChanged={refreshActiveCurses} />
+      <ActiveCurses
+        gameId={gameId}
+        curses={roundCurses}
+        roundActive={roundActive}
+        myRole={myRole}
+        now={now}
+        onChanged={refreshActiveCurses}
+      />
 
       <div className="grid gap-6 lg:grid-cols-[3fr_2fr]">
         {/* min-w-0: the map's sideways-scrolling tool row must not stretch the column on phones. */}
@@ -175,6 +238,9 @@ export function Board({ gameId }: { gameId: string }) {
               questions={roundQuestions}
               show="pending"
               myRole={myRole}
+              round={round}
+              curses={roundCurses}
+              now={now}
               playerNames={playerNames}
               onAnswered={onQuestionsChanged}
             />
@@ -185,7 +251,10 @@ export function Board({ gameId }: { gameId: string }) {
             marks={roundMarks}
             askPoints={askPoints}
             editable={myRole === 'seeker' && roundActive}
+            zones={mapZones}
+            hidingZone={hidingZone}
             onMarksChanged={refreshMapMarks}
+            onZoneChanged={refreshAll}
           />
         </div>
 
@@ -196,7 +265,21 @@ export function Board({ gameId }: { gameId: string }) {
               gameSize={gameState.game_size}
               askedKeys={askedKeys}
               lockedReason={lockedReason}
-              onAsked={refreshQuestions}
+              locks={locks}
+              onAsked={() => Promise.all([refreshQuestions(), refreshActiveCurses()])}
+            />
+          )}
+
+          {myRole === 'hider' && (
+            <HiderCurseActions
+              gameId={gameId}
+              round={round}
+              curses={roundCurses}
+              picks={roundPicks}
+              usedQuestionKeys={hiderExcludedKeys}
+              gameSize={gameState.game_size}
+              now={now}
+              onChanged={refreshAll}
             />
           )}
 
@@ -206,9 +289,15 @@ export function Board({ gameId }: { gameId: string }) {
               cards={roundCards}
               offers={roundOffers}
               questions={roundQuestions}
-              handLimit={gameState.hand_limit}
+              handLimit={handLimit}
+              gameSize={gameState.game_size}
               roundActive={roundActive}
-              onChanged={() => Promise.all([refreshHand(), refreshActiveCurses()])}
+              seeking={roundActive && !hidingPeriod}
+              moving={moving}
+              drawsBlocked={round.draws_blocked}
+              usedQuestionKeys={hiderExcludedKeys}
+              bonusMultiplier={multiplier}
+              onChanged={refreshAll}
             />
           )}
 
@@ -217,6 +306,9 @@ export function Board({ gameId }: { gameId: string }) {
             questions={roundQuestions}
             show={myRole === 'hider' ? 'answered' : 'all'}
             myRole={myRole}
+            round={round}
+            curses={roundCurses}
+            now={now}
             playerNames={playerNames}
             onAnswered={onQuestionsChanged}
           />

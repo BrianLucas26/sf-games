@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react'
 import { Button } from '@/components/Button'
 import { TextInput } from '@/components/Field'
 import type { RegionRow } from '@/types/geo'
-import { addMapMark, clearMapMarks, deleteMapMark } from '../api'
+import { addMapMark, clearMapMarks, deleteMapMark, setHidingZone } from '../api'
 import type { HideAndSeekMapMarkRow, LngLat, MarkData, RegionSetKey } from '../types'
 import { describeMark, latitudeLine, longitudeLine } from './geometry'
-import { HideAndSeekMap, type AskPoint } from './HideAndSeekMap'
+import { HideAndSeekMap, type AskPoint, type MapZone } from './HideAndSeekMap'
 import { getCurrentLngLat } from './location'
 import { REGION_SET_COLORS } from './style'
 
@@ -64,10 +64,33 @@ interface MapPanelProps {
   askPoints: AskPoint[]
   // Seekers during an active round; everyone else gets overlays + location only.
   editable: boolean
+  // Circles to draw (the hiders' zone for the hiders, no-ask circles for the seekers).
+  zones: MapZone[]
+  // The hiders' controls for placing their hiding zone; null for everyone else.
+  hidingZone: HidingZoneControls | null
   onMarksChanged: () => Promise<unknown>
+  onZoneChanged: () => Promise<unknown>
 }
 
-export function MapPanel({ gameId, regions, marks, askPoints, editable, onMarksChanged }: MapPanelProps) {
+export interface HidingZoneControls {
+  radiusMiles: number
+  radiusKm: number
+  isSet: boolean
+  // Why the zone can't be moved right now (seeking started), or null.
+  lockedReason: string | null
+}
+
+export function MapPanel({
+  gameId,
+  regions,
+  marks,
+  askPoints,
+  editable,
+  zones,
+  hidingZone,
+  onMarksChanged,
+  onZoneChanged,
+}: MapPanelProps) {
   const [overlays, setOverlays] = useState(loadOverlays)
   const [tool, setTool] = useState<Tool>('pan')
   const [point, setPoint] = useState<LngLat | null>(null)
@@ -82,8 +105,12 @@ export function MapPanel({ gameId, regions, marks, askPoints, editable, onMarksC
   const [busy, setBusy] = useState(false)
   const [locating, setLocating] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [placingZone, setPlacingZone] = useState(false)
+  const [zonePoint, setZonePoint] = useState<LngLat | null>(null)
 
   const activeTool = editable ? tool : 'pan'
+  const zoneOpen = hidingZone !== null && hidingZone.lockedReason === null
+  const zoneMode = placingZone && zoneOpen
   const radius = Number(radiusKm)
   const radiusValid = radius > 0 && radius <= 50
 
@@ -111,6 +138,43 @@ export function MapPanel({ gameId, regions, marks, askPoints, editable, onMarksC
   )
 
   const draftReady = draft !== null
+
+  // The hiders' zone preview, drawn with the draft layers until it's saved.
+  const zoneDraft = useMemo<MarkData | null>(
+    () =>
+      zoneMode && zonePoint && hidingZone
+        ? { kind: 'circle', data: { center: zonePoint, radius_km: hidingZone.radiusKm, shade: 'inside' } }
+        : null,
+    [zoneMode, zonePoint, hidingZone],
+  )
+
+  async function zoneAtMyLocation() {
+    setLocating(true)
+    setError(null)
+    const at = await getCurrentLngLat()
+    setLocating(false)
+    if (!at) {
+      setError("Couldn't get your location -- tap the map instead.")
+      return
+    }
+    setZonePoint(at)
+  }
+
+  async function saveZone() {
+    if (!zonePoint) return
+    setBusy(true)
+    setError(null)
+    try {
+      await setHidingZone({ gameId, at: zonePoint })
+      await onZoneChanged()
+      setPlacingZone(false)
+      setZonePoint(null)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to set your hiding zone.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   function toggleOverlay(set: RegionSetKey) {
     const next = { ...overlays, [set]: !overlays[set] }
@@ -384,6 +448,46 @@ export function MapPanel({ gameId, regions, marks, askPoints, editable, onMarksC
         </div>
       )}
 
+      {hidingZone && (
+        <div className="space-y-2 rounded-xl border border-border bg-surface p-3 text-sm">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-muted">
+              Hiding zone: {hidingZone.radiusMiles} mi radius
+              {hidingZone.isSet ? ' -- shown in green, only your team sees it.' : ' -- not set yet.'}
+            </p>
+            {zoneOpen && !zoneMode && (
+              <Button variant="secondary" className="shrink-0 px-3 py-1.5 text-xs" onClick={() => setPlacingZone(true)}>
+                {hidingZone.isSet ? 'Move zone' : 'Set zone'}
+              </Button>
+            )}
+          </div>
+          {hidingZone.lockedReason && <p className="text-xs text-faint">{hidingZone.lockedReason}</p>}
+          {zoneMode && (
+            <>
+              <p className="text-xs text-muted">Tap the map (or use your location) to center your zone, then save it.</p>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" className="px-3 py-1.5 text-xs" onClick={zoneAtMyLocation} disabled={locating}>
+                  {locating ? 'Locating…' : 'Use my location'}
+                </Button>
+                <Button className="px-3 py-1.5 text-xs" onClick={saveZone} disabled={!zonePoint || busy}>
+                  {busy ? 'Saving…' : 'Save zone'}
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="px-3 py-1.5 text-xs"
+                  onClick={() => {
+                    setPlacingZone(false)
+                    setZonePoint(null)
+                  }}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
       {error && <p className="text-xs text-danger">{error}</p>}
 
       <HideAndSeekMap
@@ -395,11 +499,12 @@ export function MapPanel({ gameId, regions, marks, askPoints, editable, onMarksC
         showDistricts={overlays.districts || (activeTool === 'region' && regionSet === 'districts')}
         marks={marks}
         selectedRegionIds={activeTool === 'region' ? selectedRegionIds : undefined}
-        draft={draft}
+        draft={zoneDraft ?? draft}
         draftPoints={draftPoints}
         askPoints={askPoints}
+        zones={zones}
         penActive={activeTool === 'pen'}
-        onMapClick={editable ? handleMapClick : undefined}
+        onMapClick={editable ? handleMapClick : zoneMode ? (at) => setZonePoint(at) : undefined}
         onStroke={editable ? handleStroke : undefined}
         className="h-[55vh] min-h-[320px] w-full"
       />

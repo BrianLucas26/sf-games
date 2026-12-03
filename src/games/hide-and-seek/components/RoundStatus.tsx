@@ -4,6 +4,7 @@ import { formatCountdown, secondsUntil } from '@/lib/time'
 import type { TeamRow } from '@/types/database'
 import { foundAction, startNextRound } from '../api'
 import { liveHideSeconds } from '../clock'
+import { hidingZoneRadiusMiles } from '../../../../content/hide-and-seek-rules'
 import type { HideAndSeekGameStateRow, HideAndSeekRole, HideAndSeekRoundRow } from '../types'
 
 interface RoundStatusProps {
@@ -15,6 +16,11 @@ interface RoundStatusProps {
   myRole: HideAndSeekRole | null
   gameEnded: boolean
   now: number
+  // Hiders only: whether they've put their hiding zone on the map this round,
+  // and the time bonus they'd bank if the round ended now (held cards x
+  // multiplier, plus awards). Both are secret from the seekers.
+  zoneSet: boolean
+  heldBonusSeconds: number
   onChanged: () => Promise<unknown>
 }
 
@@ -40,6 +46,8 @@ export function RoundStatus({
   myRole,
   gameEnded,
   now,
+  zoneSet,
+  heldBonusSeconds,
   onChanged,
 }: RoundStatusProps) {
   const [busy, setBusy] = useState(false)
@@ -68,6 +76,9 @@ export function RoundStatus({
   const hidingLeft = secondsUntil(round.hiding_ends_at)
   const hideSeconds = liveHideSeconds(round, now)
   const seekCapLeft = round.seek_ends_at ? secondsUntil(round.seek_ends_at) : null
+  const moving = round.status === 'active' && Boolean(round.hiders_moving_since)
+  const zoneMiles = hidingZoneRadiusMiles(gameState.game_size, round.zone_factor ?? 1)
+  const awardSeconds = round.award_seconds ?? 0
 
   return (
     <div className="rounded-xl border border-border bg-surface p-4">
@@ -125,6 +136,38 @@ export function RoundStatus({
         </div>
       )}
 
+      {moving && (
+        <div className="mt-3 rounded-lg border border-accent/40 bg-accent/[0.08] p-3 text-sm text-ink">
+          {myRole === 'hider'
+            ? "You're moving to a new hiding zone. The seekers are stuck where they are until you set it on the map -- and your clock keeps running."
+            : myRole === 'seeker'
+              ? "The hiders are moving to a new hiding zone. Stay where you are -- no questions until they've set it."
+              : 'The hiders are moving to a new hiding zone.'}
+        </div>
+      )}
+
+      {myRole === 'hider' && round.status === 'active' && !zoneSet && !moving && (
+        <p className="mt-3 rounded-lg border border-border-strong bg-canvas px-3 py-2 text-xs text-muted">
+          Set your hiding zone on the map ({zoneMiles} mi radius around where you'll stay).
+          {hiding ? ' It locks when seeking starts.' : ''}
+        </p>
+      )}
+
+      {myRole === 'hider' && round.status === 'active' && heldBonusSeconds > 0 && (
+        <p className="mt-3 text-xs text-muted">
+          Time bonus if the round ended now:{' '}
+          <span className="font-display tabular-nums text-accent">+{formatCountdown(heldBonusSeconds)}</span>
+        </p>
+      )}
+
+      {myRole !== 'hider' && round.status === 'active' && awardSeconds > 0 && (
+        <p className="mt-3 text-xs text-muted">
+          The hiders have earned{' '}
+          <span className="font-display tabular-nums text-accent">+{formatCountdown(awardSeconds)}</span> bonus time
+          so far (plus any time bonuses they're holding).
+        </p>
+      )}
+
       {seeking && myRole === 'seeker' && !claimPending && (
         <Button
           className="mt-3 w-full"
@@ -170,6 +213,17 @@ export function RoundStatus({
             <span className="font-medium">{hiders?.name}</span> hid for{' '}
             <span className="font-display tabular-nums">{formatCountdown(round.hide_seconds ?? 0)}</span>
             {round.end_reason === 'time_cap' ? ' -- the seek limit ran out.' : '.'}
+            {(round.bonus_seconds ?? 0) > 0 && (
+              <>
+                {' '}
+                Plus <span className="font-display tabular-nums">{formatCountdown(round.bonus_seconds)}</span> bonus
+                time, for{' '}
+                <span className="font-display tabular-nums">
+                  {formatCountdown((round.hide_seconds ?? 0) + round.bonus_seconds)}
+                </span>{' '}
+                in all.
+              </>
+            )}
           </p>
           {!gameEnded && !isLastRound && (
             <>
