@@ -18,6 +18,9 @@ interface ActiveCursesProps {
   onChanged: () => Promise<unknown>
 }
 
+// On a phone, descriptions longer than this start clamped to two lines, with a "More" toggle.
+const LONG_DESCRIPTION = 120
+
 function endedLabel(curse: HideAndSeekActiveCurseRow): string {
   if (curse.state.fizzled) return `Fizzled (rolled ${curse.state.roll})`
   if (curse.cleared_at) return 'Cleared'
@@ -31,6 +34,14 @@ function endedLabel(curse: HideAndSeekActiveCurseRow): string {
 export function ActiveCurses({ gameId, curses: played, roundActive, myRole, now, onChanged }: ActiveCursesProps) {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
+
+  function toggleExpanded(id: string) {
+    const next = new Set(expanded)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    setExpanded(next)
+  }
 
   // Both teams see the same list: only the curses the seekers have to deal with.
   const curses = played.filter((c) => !c.hidden_from_seekers)
@@ -105,7 +116,20 @@ export function ActiveCurses({ gameId, curses: played, roundActive, myRole, now,
                   />
                 )}
               </div>
-              <p className="mt-1 text-xs text-muted">{curse.description}</p>
+              {curse.description.length > LONG_DESCRIPTION ? (
+                <p className="mt-1 text-xs text-muted">
+                  <span className={expanded.has(curse.id) ? '' : 'line-clamp-2 sm:line-clamp-none'}>{curse.description}</span>
+                  <button
+                    type="button"
+                    className="mt-0.5 font-medium text-ink underline-offset-2 hover:underline sm:hidden"
+                    onClick={() => toggleExpanded(curse.id)}
+                  >
+                    {expanded.has(curse.id) ? 'Less' : 'More'}
+                  </button>
+                </p>
+              ) : (
+                <p className="mt-1 text-xs text-muted">{curse.description}</p>
+              )}
 
               {status && <p className="mt-1.5 text-xs font-medium text-ink">{status}</p>}
 

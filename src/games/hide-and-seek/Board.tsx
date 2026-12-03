@@ -8,6 +8,7 @@ import { effectiveHandLimit, hidingZoneRadiusMiles, KM_PER_MILE } from '../../..
 import { resolveRound } from './api'
 import { askLocks, bonusMultiplier, exclusionZones, heldBonusMinutes } from './cardRules'
 import { ActiveCurses } from './components/ActiveCurses'
+import { BoardTabs } from './components/BoardTabs'
 import { CurseHand } from './components/CurseHand'
 import { HideAndSeekStandings } from './components/HideAndSeekStandings'
 import { HiderCurseActions } from './components/HiderCurseActions'
@@ -48,6 +49,7 @@ export function Board({ gameId }: { gameId: string }) {
   const now = useNow()
   const [teams, setTeams] = useState<TeamRow[]>([])
   const [players, setPlayers] = useState<PlayerRow[]>([])
+  const [seekerTab, setSeekerTab] = useState<'map' | 'questions'>('map')
 
   useEffect(() => {
     supabase
@@ -203,74 +205,138 @@ export function Board({ gameId }: { gameId: string }) {
 
   const onQuestionsChanged = () => Promise.all([refreshQuestions(), refreshHand()])
 
+  const status = (
+    <RoundStatus
+      gameId={gameId}
+      round={round}
+      gameState={gameState}
+      teamsById={teamsById}
+      teamColorById={teamColorById}
+      myRole={myRole}
+      gameEnded={gameEnded}
+      now={now}
+      zoneSet={Boolean(myZone)}
+      heldBonusSeconds={heldBonusSeconds}
+      onChanged={refreshAll}
+    />
+  )
+
+  const curseList = (
+    <ActiveCurses
+      gameId={gameId}
+      curses={roundCurses}
+      roundActive={roundActive}
+      myRole={myRole}
+      now={now}
+      onChanged={refreshActiveCurses}
+    />
+  )
+
+  const map = (
+    <MapPanel
+      gameId={gameId}
+      regions={regions}
+      marks={roundMarks}
+      askPoints={askPoints}
+      editable={myRole === 'seeker' && roundActive}
+      zones={mapZones}
+      hidingZone={hidingZone}
+      canMeasure={myRole === 'hider'}
+      onMarksChanged={refreshMapMarks}
+      onZoneChanged={refreshAll}
+    />
+  )
+
+  const questionLog = (show: 'all' | 'pending' | 'answered' | 'latest') => (
+    <QuestionLog
+      gameId={gameId}
+      questions={roundQuestions}
+      show={show}
+      myRole={myRole}
+      round={round}
+      curses={roundCurses}
+      now={now}
+      playerNames={playerNames}
+      onAnswered={onQuestionsChanged}
+    />
+  )
+
+  const standings = (
+    <HideAndSeekStandings
+      teams={teams}
+      rounds={rounds}
+      gameState={gameState}
+      teamColorById={teamColorById}
+      gameEnded={gameEnded}
+      now={now}
+    />
+  )
+
+  // Seekers in a live round get two pages instead of one long one: the map
+  // with everything about the round, and the question bank on its own. Both
+  // stay mounted, so the map keeps its view and a half-picked question
+  // survives a peek at the map.
+  if (myRole === 'seeker' && roundActive) {
+    return (
+      <div>
+        <BoardTabs
+          tabs={[
+            { key: 'map', label: 'Map & info' },
+            { key: 'questions', label: 'Questions', dot: !lockedReason },
+          ]}
+          active={seekerTab}
+          onChange={setSeekerTab}
+        />
+
+        <div hidden={seekerTab !== 'map'} className="mt-2 space-y-4">
+          {status}
+          {curseList}
+          <div className="grid gap-6 lg:grid-cols-[3fr_2fr]">
+            {/* min-w-0: the map's sideways-scrolling tool row must not stretch the column on phones. */}
+            <div className="min-w-0 space-y-4">
+              {/* On a phone the full log is below the map -- keep the latest question above it. */}
+              {roundQuestions.length > 0 && <div className="lg:hidden">{questionLog('latest')}</div>}
+              {map}
+            </div>
+            <div className="min-w-0 space-y-4">
+              {questionLog('all')}
+              {standings}
+            </div>
+          </div>
+        </div>
+
+        <div hidden={seekerTab !== 'questions'} className="mt-2">
+          <QuestionBank
+            gameId={gameId}
+            gameSize={gameState.game_size}
+            askedKeys={askedKeys}
+            lockedReason={lockedReason}
+            locks={locks}
+            onAsked={async () => {
+              await Promise.all([refreshQuestions(), refreshActiveCurses()])
+              // Back to the map to wait for the answer.
+              setSeekerTab('map')
+            }}
+          />
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-4">
-      <RoundStatus
-        gameId={gameId}
-        round={round}
-        gameState={gameState}
-        teamsById={teamsById}
-        teamColorById={teamColorById}
-        myRole={myRole}
-        gameEnded={gameEnded}
-        now={now}
-        zoneSet={Boolean(myZone)}
-        heldBonusSeconds={heldBonusSeconds}
-        onChanged={refreshAll}
-      />
-
-      <ActiveCurses
-        gameId={gameId}
-        curses={roundCurses}
-        roundActive={roundActive}
-        myRole={myRole}
-        now={now}
-        onChanged={refreshActiveCurses}
-      />
+      {status}
+      {curseList}
 
       <div className="grid gap-6 lg:grid-cols-[3fr_2fr]">
         {/* min-w-0: the map's sideways-scrolling tool row must not stretch the column on phones. */}
         <div className="min-w-0 space-y-4">
           {/* The hiders' most urgent job is answering -- keep it above the map on mobile. */}
-          {myRole === 'hider' && (
-            <QuestionLog
-              gameId={gameId}
-              questions={roundQuestions}
-              show="pending"
-              myRole={myRole}
-              round={round}
-              curses={roundCurses}
-              now={now}
-              playerNames={playerNames}
-              onAnswered={onQuestionsChanged}
-            />
-          )}
-          <MapPanel
-            gameId={gameId}
-            regions={regions}
-            marks={roundMarks}
-            askPoints={askPoints}
-            editable={myRole === 'seeker' && roundActive}
-            zones={mapZones}
-            hidingZone={hidingZone}
-            canMeasure={myRole === 'hider'}
-            onMarksChanged={refreshMapMarks}
-            onZoneChanged={refreshAll}
-          />
+          {myRole === 'hider' && questionLog('pending')}
+          {map}
         </div>
 
         <div className="min-w-0 space-y-4">
-          {myRole === 'seeker' && roundActive && (
-            <QuestionBank
-              gameId={gameId}
-              gameSize={gameState.game_size}
-              askedKeys={askedKeys}
-              lockedReason={lockedReason}
-              locks={locks}
-              onAsked={() => Promise.all([refreshQuestions(), refreshActiveCurses()])}
-            />
-          )}
-
           {myRole === 'hider' && (
             <HiderCurseActions
               gameId={gameId}
@@ -302,26 +368,8 @@ export function Board({ gameId }: { gameId: string }) {
             />
           )}
 
-          <QuestionLog
-            gameId={gameId}
-            questions={roundQuestions}
-            show={myRole === 'hider' ? 'answered' : 'all'}
-            myRole={myRole}
-            round={round}
-            curses={roundCurses}
-            now={now}
-            playerNames={playerNames}
-            onAnswered={onQuestionsChanged}
-          />
-
-          <HideAndSeekStandings
-            teams={teams}
-            rounds={rounds}
-            gameState={gameState}
-            teamColorById={teamColorById}
-            gameEnded={gameEnded}
-            now={now}
-          />
+          {questionLog(myRole === 'hider' ? 'answered' : 'all')}
+          {standings}
         </div>
       </div>
     </div>

@@ -11,7 +11,10 @@
 //
 // `id` is the stable key the game tracks "already asked this round" by --
 // never reuse an old id for a different question. `category` just groups the
-// bank in the UI (in first-appearance order). `answers` gives hiders fixed
+// bank in the UI (in first-appearance order); `group` splits a category into
+// sub-headings and `label` is the short name the seekers tap -- the bank
+// shows each category's prompt once (CATEGORY_PROMPTS) with the labels under
+// it, and the full prompt when one is picked. The helpers below fill both in. `answers` gives hiders fixed
 // answer buttons -- photo questions get a single "Photo sent" button, since
 // the photo itself goes in the group chat. Leave it off for a free-text
 // answer (e.g. Tentacles, where the answer is a place).
@@ -40,6 +43,11 @@ export interface HideAndSeekCost {
 export interface HideAndSeekQuestion {
   id: string
   category: string
+  // Short name for the seekers' bank, under the category's prompt
+  // ("Zoo" under "Is your nearest ___ the same..."). Falls back to the prompt.
+  label?: string
+  // Sub-heading within the category in the seekers' bank (e.g. "Transit").
+  group?: string
   prompt: string
   description?: string
   cost: HideAndSeekCost
@@ -60,18 +68,19 @@ const PHOTO = { category: 'Photo', cost: { draw: 1, keep: 1 }, minutes: 10, answ
 
 const SEND_IN_CHAT = 'The hiders send it in the group chat, then tap "Photo sent" here.'
 
-function matching(id: string, thing: string): HideAndSeekQuestion {
-  return { ...MATCHING, id: `matching-${id}`, prompt: `Is your nearest ${thing} the same as my nearest ${thing}?` }
+function matching(id: string, thing: string, label = sentenceCase(thing)): HideAndSeekQuestion {
+  return { ...MATCHING, id: `matching-${id}`, label, prompt: `Is your nearest ${thing} the same as my nearest ${thing}?` }
 }
 
-function measuring(id: string, thing: string): HideAndSeekQuestion {
-  return { ...MEASURING, id: `measuring-${id}`, prompt: `Compared to me, are you closer to or further from ${thing}?` }
+function measuring(id: string, thing: string, label = sentenceCase(thing.replace(/^an? /, ''))): HideAndSeekQuestion {
+  return { ...MEASURING, id: `measuring-${id}`, label, prompt: `Compared to me, are you closer to or further from ${thing}?` }
 }
 
 function thermometer(id: string, distance: string, sizes?: HideAndSeekGameSize[]): HideAndSeekQuestion {
   return {
     ...THERMOMETER,
     id: `thermometer-${id}`,
+    label: shortDistance(distance),
     prompt: `I just traveled at least ${distance}. Am I hotter or colder?`,
     description: 'Hotter = the seekers are now closer to the hiders than where they started.',
     ...(sizes && { sizes }),
@@ -79,13 +88,14 @@ function thermometer(id: string, distance: string, sizes?: HideAndSeekGameSize[]
 }
 
 function radar(id: string, distance: string): HideAndSeekQuestion {
-  return { ...RADAR, id: `radar-${id}`, prompt: `Are you within ${distance} of me?` }
+  return { ...RADAR, id: `radar-${id}`, label: shortDistance(distance), prompt: `Are you within ${distance} of me?` }
 }
 
 function tentacles(id: string, places: string, distance: string): HideAndSeekQuestion {
   return {
     ...TENTACLES,
     id: `tentacles-${id}`,
+    label: sentenceCase(places),
     prompt: `Of all the ${places} within ${distance} of me, which are you closest to?`,
     description: 'If the hiders are not within that distance of the seekers, they answer "None".',
   }
@@ -95,70 +105,109 @@ function photo(id: string, subject: string, requirements: string, sizes?: HideAn
   return {
     ...PHOTO,
     id: `photo-${id}`,
+    label: sentenceCase(subject.replace(/^(a|an|the) /, '')),
     prompt: `Send a photo of ${subject}.`,
     description: `${requirements} ${SEND_IN_CHAT}`,
     ...(sizes && { sizes }),
   }
 }
 
+/** Puts a run of questions under one sub-heading in the seekers' bank. */
+function group(name: string, questions: HideAndSeekQuestion[]): HideAndSeekQuestion[] {
+  return questions.map((q) => ({ ...q, group: name }))
+}
+
+function sentenceCase(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+// "0.5 mi (805 m)" -> "0.5 mi"
+function shortDistance(distance: string): string {
+  return distance.replace(/\s*\(.*\)$/, '')
+}
+
 export const HIDE_AND_SEEK_QUESTIONS: HideAndSeekQuestion[] = [
   // Matching -- "Is your nearest _____ the same as my nearest _____?"
-  matching('commercial-airport', 'commercial airport'),
-  matching('transit-line', 'transit line'),
-  matching('station-name-length', "station's name length"),
-  matching('street-or-path', 'street or path'),
-  matching('1st-admin', '1st admin division (state)'),
-  matching('2nd-admin', '2nd admin division (county)'),
-  matching('3rd-admin', '3rd admin division (municipality, city, or town)'),
-  matching('4th-admin', '4th admin division (borough)'),
-  matching('mountain', 'mountain'),
-  matching('landmass', 'landmass'),
-  matching('park', 'park'),
-  matching('amusement-park', 'amusement park'),
-  matching('zoo', 'zoo'),
-  matching('aquarium', 'aquarium'),
-  matching('golf-course', 'golf course'),
-  matching('museum', 'museum'),
-  matching('movie-theatre', 'movie theatre'),
-  matching('hospital', 'hospital'),
-  matching('library', 'library'),
-  matching('foreign-consulate', 'foreign consulate'),
+  ...group('Transit', [
+    matching('commercial-airport', 'commercial airport'),
+    matching('transit-line', 'transit line'),
+    matching('station-name-length', "station's name length", 'Station name length'),
+    matching('street-or-path', 'street or path'),
+  ]),
+  ...group('Administrative divisions', [
+    matching('1st-admin', '1st admin division (state)', 'State'),
+    matching('2nd-admin', '2nd admin division (county)', 'County'),
+    matching('3rd-admin', '3rd admin division (municipality, city, or town)', 'City or town'),
+    matching('4th-admin', '4th admin division (borough)', 'Borough'),
+  ]),
+  ...group('Natural', [
+    matching('mountain', 'mountain'),
+    matching('landmass', 'landmass'),
+    matching('park', 'park'),
+  ]),
+  ...group('Places of interest', [
+    matching('amusement-park', 'amusement park'),
+    matching('zoo', 'zoo'),
+    matching('aquarium', 'aquarium'),
+    matching('golf-course', 'golf course'),
+    matching('museum', 'museum'),
+    matching('movie-theatre', 'movie theatre'),
+  ]),
+  ...group('Public utilities', [
+    matching('hospital', 'hospital'),
+    matching('library', 'library'),
+    matching('foreign-consulate', 'foreign consulate'),
+  ]),
   // SF-specific additions (not on the cards), using the map's region layers.
-  {
-    ...MATCHING,
-    id: 'matching-neighborhood',
-    prompt: 'Are you in the same neighborhood as me?',
-    description: 'Uses the SF Planning neighborhood boundaries (toggle "Neighborhoods" on the map).',
-  },
-  {
-    ...MATCHING,
-    id: 'matching-district',
-    prompt: 'Are you in the same supervisor district as me?',
-    description: 'Uses the 11 SF supervisor districts (toggle "Districts" on the map).',
-  },
+  ...group('San Francisco', [
+    {
+      ...MATCHING,
+      id: 'matching-neighborhood',
+      label: 'Neighborhood',
+      prompt: 'Are you in the same neighborhood as me?',
+      description: 'Uses the SF Planning neighborhood boundaries (toggle "Neighborhoods" on the map).',
+    },
+    {
+      ...MATCHING,
+      id: 'matching-district',
+      label: 'Supervisor district',
+      prompt: 'Are you in the same supervisor district as me?',
+      description: 'Uses the 11 SF supervisor districts (toggle "Districts" on the map).',
+    },
+  ]),
 
   // Measuring -- "Compared to me, are you closer to or further from _____?"
-  measuring('commercial-airport', 'a commercial airport'),
-  measuring('high-speed-train-line', 'a high speed train line'),
-  measuring('rail-station', 'a rail station'),
-  measuring('international-border', 'an international border'),
-  measuring('1st-admin-border', 'a 1st admin border (state)'),
-  measuring('2nd-admin-border', 'a 2nd admin border (county)'),
-  measuring('4th-admin-border', 'a 4th admin border (borough)'),
-  measuring('sea-level', 'sea level'),
-  measuring('body-of-water', 'a body of water'),
-  measuring('coastline', 'a coastline'),
-  measuring('mountain', 'a mountain'),
-  measuring('park', 'a park'),
-  measuring('amusement-park', 'an amusement park'),
-  measuring('zoo', 'a zoo'),
-  measuring('aquarium', 'an aquarium'),
-  measuring('golf-course', 'a golf course'),
-  measuring('museum', 'a museum'),
-  measuring('movie-theatre', 'a movie theatre'),
-  measuring('hospital', 'a hospital'),
-  measuring('library', 'a library'),
-  measuring('foreign-consulate', 'a foreign consulate'),
+  ...group('Transit', [
+    measuring('commercial-airport', 'a commercial airport'),
+    measuring('high-speed-train-line', 'a high speed train line'),
+    measuring('rail-station', 'a rail station'),
+  ]),
+  ...group('Borders', [
+    measuring('international-border', 'an international border'),
+    measuring('1st-admin-border', 'a 1st admin border (state)', 'State border'),
+    measuring('2nd-admin-border', 'a 2nd admin border (county)', 'County border'),
+    measuring('4th-admin-border', 'a 4th admin border (borough)', 'Borough border'),
+  ]),
+  ...group('Natural', [
+    measuring('sea-level', 'sea level'),
+    measuring('body-of-water', 'a body of water'),
+    measuring('coastline', 'a coastline'),
+    measuring('mountain', 'a mountain'),
+    measuring('park', 'a park'),
+  ]),
+  ...group('Places of interest', [
+    measuring('amusement-park', 'an amusement park'),
+    measuring('zoo', 'a zoo'),
+    measuring('aquarium', 'an aquarium'),
+    measuring('golf-course', 'a golf course'),
+    measuring('museum', 'a museum'),
+    measuring('movie-theatre', 'a movie theatre'),
+  ]),
+  ...group('Public utilities', [
+    measuring('hospital', 'a hospital'),
+    measuring('library', 'a library'),
+    measuring('foreign-consulate', 'a foreign consulate'),
+  ]),
 
   // Thermometer
   thermometer('half-mile', '0.5 mi (805 m)'),
@@ -178,6 +227,7 @@ export const HIDE_AND_SEEK_QUESTIONS: HideAndSeekQuestion[] = [
   {
     ...RADAR,
     id: 'radar-choose',
+    label: 'Your choice',
     prompt: 'Are you within {input} of me?',
     description: 'Pick your own distance.',
     input: { label: 'Distance', placeholder: 'e.g. 2 mi', maxLength: 30 },
@@ -192,32 +242,44 @@ export const HIDE_AND_SEEK_QUESTIONS: HideAndSeekQuestion[] = [
   // Photo -- both sizes
   photo('tree', 'a tree', 'Must include the entire tree.'),
   photo('sky', 'the sky', 'Place your phone on the ground and shoot directly up.'),
-  photo('you', 'you', 'Selfie mode, arm parallel to the ground, fully extended.'),
+  { ...photo('you', 'you', 'Selfie mode, arm parallel to the ground, fully extended.'), label: 'You (selfie)' },
   photo('widest-street', 'the widest street', 'Must include both sides of the street.'),
-  photo(
-    'tallest-structure',
-    'the tallest structure in your sightline',
-    'Tallest from your current perspective / sightline. Must include the top and both sides. The top must be in the top third of the frame.',
-  ),
-  photo(
-    'building-from-station',
-    'any building visible from a station',
-    'Must stand directly outside a transit station entrance (with multiple entrances, you may choose). Must include the roof and both sides, with the top of the building in the top third of the frame.',
-  ),
+  {
+    ...photo(
+      'tallest-structure',
+      'the tallest structure in your sightline',
+      'Tallest from your current perspective / sightline. Must include the top and both sides. The top must be in the top third of the frame.',
+    ),
+    label: 'Tallest structure in sight',
+  },
+  {
+    ...photo(
+      'building-from-station',
+      'any building visible from a station',
+      'Must stand directly outside a transit station entrance (with multiple entrances, you may choose). Must include the roof and both sides, with the top of the building in the top third of the frame.',
+    ),
+    label: 'Building from a station',
+  },
 
   // Photo -- large games only
-  photo(
-    'tallest-building-from-station',
-    'the tallest building visible from a station',
-    'Tallest from your perspective / sightline. Must stand directly outside a transit station entrance (with multiple entrances, you may choose). Must include the roof and both sides, with the top of the building in the top third of the frame.',
-    LARGE_ONLY,
-  ),
-  photo(
-    'trace-nearest-street',
-    'the nearest street or path, traced',
-    'The street / path must be visible on a mapping app. Trace intersection to intersection.',
-    LARGE_ONLY,
-  ),
+  {
+    ...photo(
+      'tallest-building-from-station',
+      'the tallest building visible from a station',
+      'Tallest from your perspective / sightline. Must stand directly outside a transit station entrance (with multiple entrances, you may choose). Must include the roof and both sides, with the top of the building in the top third of the frame.',
+      LARGE_ONLY,
+    ),
+    label: 'Tallest building from a station',
+  },
+  {
+    ...photo(
+      'trace-nearest-street',
+      'the nearest street or path, traced',
+      'The street / path must be visible on a mapping app. Trace intersection to intersection.',
+      LARGE_ONLY,
+    ),
+    label: 'Nearest street, traced',
+  },
   photo('two-buildings', 'two buildings', "Must include a 5'x5' section with three distinct elements.", LARGE_ONLY),
   photo(
     'restaurant-interior',
@@ -245,6 +307,19 @@ export const HIDE_AND_SEEK_QUESTIONS: HideAndSeekQuestion[] = [
     LARGE_ONLY,
   ),
 ]
+
+/**
+ * Each category's question with the blank left in, shown once above its
+ * options in the seekers' bank. A category missing here just shows its name.
+ */
+export const CATEGORY_PROMPTS: Record<string, string> = {
+  Matching: 'Is your nearest ___ the same as my nearest ___?',
+  Measuring: 'Compared to me, are you closer to or further from ___?',
+  Thermometer: 'I just traveled at least ___. Am I hotter or colder?',
+  Radar: 'Are you within ___ of me?',
+  Tentacles: 'Of all the ___ within 1 mi of me, which are you closest to?',
+  Photo: 'Send a photo of ___.',
+}
 
 export function questionsForSize(size: HideAndSeekGameSize): HideAndSeekQuestion[] {
   return HIDE_AND_SEEK_QUESTIONS.filter((q) => !q.sizes || q.sizes.includes(size))
