@@ -149,6 +149,26 @@ export function markToFeatures(markId: string, mark: MarkData): GeoJSON.Feature[
   }
 }
 
+/** Great-circle distance between two points, in km. */
+export function distanceKm(a: LngLat, b: LngLat): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180
+  const dLat = toRad(b[1] - a[1])
+  const dLng = toRad(b[0] - a[0])
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a[1])) * Math.cos(toRad(b[1])) * Math.sin(dLng / 2) ** 2
+  return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(h))
+}
+
+const KM_PER_MILE = 1.609344
+const FEET_PER_MILE = 5280
+
+/** "0.42 mi (680 m)", or feet/meters under a tenth of a mile. */
+export function formatDistance(km: number): string {
+  const miles = km / KM_PER_MILE
+  const imperial = miles < 0.1 ? `${Math.round(miles * FEET_PER_MILE)} ft` : `${miles.toFixed(2)} mi`
+  const metric = km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(2)} km`
+  return `${imperial} (${metric})`
+}
+
 export function describeMark(mark: MarkData): string {
   switch (mark.kind) {
     case 'half_plane': {

@@ -4,7 +4,7 @@ import { TextInput } from '@/components/Field'
 import type { RegionRow } from '@/types/geo'
 import { addMapMark, clearMapMarks, deleteMapMark, setHidingZone } from '../api'
 import type { HideAndSeekMapMarkRow, LngLat, MarkData, RegionSetKey } from '../types'
-import { describeMark, latitudeLine, longitudeLine } from './geometry'
+import { describeMark, distanceKm, formatDistance, latitudeLine, longitudeLine } from './geometry'
 import { HideAndSeekMap, type AskPoint, type MapZone } from './HideAndSeekMap'
 import { getCurrentLngLat } from './location'
 import { REGION_SET_COLORS } from './style'
@@ -68,6 +68,8 @@ interface MapPanelProps {
   zones: MapZone[]
   // The hiders' controls for placing their hiding zone; null for everyone else.
   hidingZone: HidingZoneControls | null
+  // Shows the Measure distance tool (the hiders, for answering distance questions).
+  canMeasure: boolean
   onMarksChanged: () => Promise<unknown>
   onZoneChanged: () => Promise<unknown>
 }
@@ -88,6 +90,7 @@ export function MapPanel({
   editable,
   zones,
   hidingZone,
+  canMeasure,
   onMarksChanged,
   onZoneChanged,
 }: MapPanelProps) {
@@ -111,6 +114,11 @@ export function MapPanel({
   const activeTool = editable ? tool : 'pan'
   const zoneOpen = hidingZone !== null && hidingZone.lockedReason === null
   const zoneMode = placingZone && zoneOpen
+  // Measure distance: two tapped points, never saved.
+  const [measuring, setMeasuring] = useState(false)
+  const [measureA, setMeasureA] = useState<LngLat | null>(null)
+  const [measureB, setMeasureB] = useState<LngLat | null>(null)
+  const measureMode = measuring && canMeasure && !zoneMode
   const radius = Number(radiusKm)
   const radiusValid = radius > 0 && radius <= 50
 
@@ -138,6 +146,48 @@ export function MapPanel({
   )
 
   const draftReady = draft !== null
+
+  const measureDraft = useMemo<MarkData | null>(
+    () => (measureMode && measureA && measureB ? { kind: 'freehand', data: { points: [measureA, measureB] } } : null),
+    [measureMode, measureA, measureB],
+  )
+  const measurePoints = useMemo<LngLat[]>(
+    () => (measureMode ? [measureA, measureB].filter((p): p is LngLat => p !== null) : []),
+    [measureMode, measureA, measureB],
+  )
+  const measured = measureMode && measureA && measureB ? formatDistance(distanceKm(measureA, measureB)) : null
+
+  function toggleMeasuring() {
+    setMeasuring(!measuring)
+    setMeasureA(null)
+    setMeasureB(null)
+    setPlacingZone(false)
+    setZonePoint(null)
+    setError(null)
+  }
+
+  // First tap starts a new measurement, the second finishes it.
+  function handleMeasureClick(at: LngLat) {
+    if (!measureA || measureB) {
+      setMeasureA(at)
+      setMeasureB(null)
+    } else {
+      setMeasureB(at)
+    }
+  }
+
+  async function measureFromMyLocation() {
+    setLocating(true)
+    setError(null)
+    const at = await getCurrentLngLat()
+    setLocating(false)
+    if (!at) {
+      setError("Couldn't get your location -- tap the map instead.")
+      return
+    }
+    setMeasureA(at)
+    setMeasureB(null)
+  }
 
   // The hiders' zone preview, drawn with the draft layers until it's saved.
   const zoneDraft = useMemo<MarkData | null>(
@@ -456,7 +506,14 @@ export function MapPanel({
               {hidingZone.isSet ? ' -- shown in green, only your team sees it.' : ' -- not set yet.'}
             </p>
             {zoneOpen && !zoneMode && (
-              <Button variant="secondary" className="shrink-0 px-3 py-1.5 text-xs" onClick={() => setPlacingZone(true)}>
+              <Button
+                variant="secondary"
+                className="shrink-0 px-3 py-1.5 text-xs"
+                onClick={() => {
+                  setMeasuring(false)
+                  setPlacingZone(true)
+                }}
+              >
                 {hidingZone.isSet ? 'Move zone' : 'Set zone'}
               </Button>
             )}
@@ -488,6 +545,46 @@ export function MapPanel({
         </div>
       )}
 
+      {canMeasure && (
+        <div className="space-y-2 rounded-xl border border-border bg-surface p-3 text-sm">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-muted">
+              {measured ? (
+                <>
+                  Distance: <span className="font-medium text-ink">{measured}</span>
+                </>
+              ) : measureMode ? (
+                measureA ? 'Now tap the second point.' : 'Tap two points on the map, or start from your location.'
+              ) : (
+                'Check the straight-line distance between two points.'
+              )}
+            </p>
+            <Pill active={measureMode} onClick={toggleMeasuring}>
+              Measure distance
+            </Pill>
+          </div>
+          {measureMode && (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" className="px-3 py-1.5 text-xs" onClick={measureFromMyLocation} disabled={locating}>
+                {locating ? 'Locating…' : 'Start from my location'}
+              </Button>
+              {measureA && (
+                <Button
+                  variant="ghost"
+                  className="px-3 py-1.5 text-xs"
+                  onClick={() => {
+                    setMeasureA(null)
+                    setMeasureB(null)
+                  }}
+                >
+                  Clear
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {error && <p className="text-xs text-danger">{error}</p>}
 
       <HideAndSeekMap
@@ -499,12 +596,14 @@ export function MapPanel({
         showDistricts={overlays.districts || (activeTool === 'region' && regionSet === 'districts')}
         marks={marks}
         selectedRegionIds={activeTool === 'region' ? selectedRegionIds : undefined}
-        draft={zoneDraft ?? draft}
-        draftPoints={draftPoints}
+        draft={zoneDraft ?? measureDraft ?? draft}
+        draftPoints={measureMode ? measurePoints : draftPoints}
         askPoints={askPoints}
         zones={zones}
         penActive={activeTool === 'pen'}
-        onMapClick={editable ? handleMapClick : zoneMode ? (at) => setZonePoint(at) : undefined}
+        onMapClick={
+          editable ? handleMapClick : zoneMode ? (at) => setZonePoint(at) : measureMode ? handleMeasureClick : undefined
+        }
         onStroke={editable ? handleStroke : undefined}
         className="h-[55vh] min-h-[320px] w-full"
       />

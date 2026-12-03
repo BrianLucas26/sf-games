@@ -253,6 +253,7 @@ export function Board({ gameId }: { gameId: string }) {
             editable={myRole === 'seeker' && roundActive}
             zones={mapZones}
             hidingZone={hidingZone}
+            canMeasure={myRole === 'hider'}
             onMarksChanged={refreshMapMarks}
             onZoneChanged={refreshAll}
           />
