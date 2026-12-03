@@ -77,7 +77,8 @@ function AnswerForm({ gameId, question, round, curses, now, onAnswered }: Answer
       )}
       <p className="text-xs text-faint">
         {minutes !== undefined && `You have ${minutes} minutes to answer. `}
-        {reward.reason ?? `Answering earns you a card draw (${formatCost({ draw: reward.draw, keep: reward.keep })}).`}
+        {reward.reason && `${reward.reason} `}
+        {reward.draw > 0 && `Answering earns you a card draw (${formatCost({ draw: reward.draw, keep: reward.keep })}).`}
       </p>
       {error && <p className="text-xs text-danger">{error}</p>}
     </div>
@@ -129,7 +130,8 @@ export function QuestionLog({ gameId, questions, show = 'all', myRole, round, cu
                 <p className="mt-1 text-xs text-faint">
                   {asker ? `Asked by ${asker}` : 'Asked'}
                   {q.asked_from_lat !== null ? ` · from Q${n} on the map` : ''}
-                  {q.is_free ? ' · free question' : ''}
+                  {/* What a question pays the hiders is their business. */}
+                  {q.is_free && myRole === 'hider' ? ' · free question' : ''}
                 </p>
                 {q.notes.length > 0 && (
                   <ul className="mt-1.5 space-y-0.5">

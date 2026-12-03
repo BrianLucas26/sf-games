@@ -84,7 +84,8 @@ export function rewardPreview(
   if (draw <= 0) return { draw: 0, keep: 0, reason: 'Your prediction was wrong -- no reward.' }
   const keepAll = curses.some((c) => c.effect.kind === 'keep_all_draws' && isCurseActive(c, now))
   const keep = keepAll ? draw : Math.min(draw, question.keep_count * question.reward_multiplier)
-  return { draw, keep, reason: null }
+  const reason = question.reward_multiplier > 1 ? 'You predicted this question -- triple reward!' : null
+  return { draw, keep, reason }
 }
 
 /** Tiny Home's multiplier on time bonuses held at the end of the round. */

@@ -30,6 +30,8 @@ export interface ResolvedCard {
   notes: string | null
   clear: CurseClearMode | null
   blocksQuestions: boolean
+  // Only the hiders see it once it's played.
+  hiddenFromSeekers: boolean
   durationMinutes: number | null
   benchmarkLabel: string | null
   cost: ResolvedCastingCost | null
@@ -60,6 +62,7 @@ const NOT_A_CURSE = {
   notes: null,
   clear: null,
   blocksQuestions: false,
+  hiddenFromSeekers: false,
   durationMinutes: null,
   benchmarkLabel: null,
   cost: null,

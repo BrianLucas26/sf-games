@@ -30,6 +30,9 @@
 //                   text is the whole effect and the players honor it.
 //     - `clear` / `durationMinutes`  how it ends (see CurseClearMode).
 //     - `blocksQuestions`  the seekers' question bank locks while it's up.
+//     - `hiddenFromSeekers`  only the hiders see it once it's played. For
+//                   curses that just help the hiders (extra cards, a bigger
+//                   zone, more time) and ask nothing of the seekers.
 //     - `benchmark` the hider reports a number when casting; seekers see it.
 //
 // If you change what a card does in its text, update `cost`/`effect` to match.
@@ -57,6 +60,7 @@ export interface HideAndSeekCurse {
   copies?: number
   clear: CurseClearMode
   blocksQuestions?: boolean
+  hiddenFromSeekers?: boolean
   durationMinutes?: Sized
   benchmark?: { label: string; unit: string }
   cost: CastingCost
@@ -72,6 +76,7 @@ export interface ResolvedCurse {
   notes: string | null
   clear: CurseClearMode
   blocksQuestions: boolean
+  hiddenFromSeekers: boolean
   durationMinutes: number | null
   benchmarkLabel: string | null
   cost: ResolvedCastingCost
@@ -86,6 +91,7 @@ export function resolveCurse(curse: HideAndSeekCurse, size: HideAndSeekGameSize)
     notes: curse.notes ? formatSized(curse.notes, size) : null,
     clear: curse.clear,
     blocksQuestions: curse.blocksQuestions ?? false,
+    hiddenFromSeekers: curse.hiddenFromSeekers ?? false,
     durationMinutes: curse.durationMinutes === undefined ? null : sizedValue(curse.durationMinutes, size),
     benchmarkLabel: curse.benchmark ? `${curse.benchmark.label} (${curse.benchmark.unit})` : null,
     cost: resolveCost(curse.cost, size),
@@ -243,6 +249,7 @@ The seekers must find a stranger with the same qualities before asking another q
     description: `For the rest of the round, keep all cards drawn. Hand size limit still applies.`,
     castingCost: `Discard 3 curses.`,
     clear: 'round',
+    hiddenFromSeekers: true,
     cost: { kind: 'discard', count: 3, of: 'curse' },
     effect: { kind: 'keep_all_draws' },
   },
@@ -277,6 +284,7 @@ The seekers must find a stranger with the same qualities before asking another q
     castingCost: `You cannot draw cards for the rest of the round.`,
     notes: `"Immediately" means that this curse never enters your hand; it is played the moment it is chosen. Cards must be chosen before the next question is asked.`,
     clear: 'instant',
+    hiddenFromSeekers: true,
     cost: { kind: 'stop_drawing' },
     effect: { kind: 'search_deck', count: 3 },
   },
@@ -324,6 +332,7 @@ The seekers must find a stranger with the same qualities before asking another q
     description: `Remove all [S3, L5]-minute bonuses (the smallest time bonus) from the deck for the rest of your run. After doing so, you must reshuffle the deck.`,
     castingCost: `Discard two [S3, L5]-minute bonus cards.`,
     clear: 'instant',
+    hiddenFromSeekers: true,
     cost: { kind: 'discard', count: 2, of: 'smallest_time_bonus' },
     effect: { kind: 'remove_smallest_bonuses' },
   },
@@ -357,6 +366,7 @@ The seekers must find a stranger with the same qualities before asking another q
     castingCost: `The seekers' next question is free.`,
     notes: `"Vetoed" in this case should be treated identically to a veto card being played; the question is not answered, no reward is given, and it is removed from the game for the rest of the round.`,
     clear: 'round',
+    hiddenFromSeekers: true,
     cost: { kind: 'free_question' },
     effect: { kind: 'trap_question', reward: 3 },
   },
@@ -544,6 +554,7 @@ Seekers may not ask another question until they both say the same word.`,
     description: `You no longer have a hand size limit.`,
     castingCost: `Discard your hand.`,
     clear: 'round',
+    hiddenFromSeekers: true,
     cost: { kind: 'discard_hand' },
     effect: { kind: 'no_hand_limit' },
   },
@@ -567,6 +578,7 @@ If they are wrong, they must wait [S1, L3] minutes. They may not ask another que
     castingCost: `Discard a card.`,
     notes: `Matching questions become draw 4, keep 1. Measuring questions become draw 4, keep 1. Thermometer questions become draw 3, keep 1. Radar questions become draw 3, keep 1. Photo questions become draw 2, keep 1. Tentacle questions become draw 5, keep 2.`,
     clear: 'questions',
+    hiddenFromSeekers: true,
     cost: { kind: 'discard', count: 1, of: 'any' },
     effect: { kind: 'next_questions', count: 3, modifier: 'extra_draw' },
   },
@@ -649,6 +661,7 @@ The passenger princess is not permitted to carry their own belongings, do any re
     description: `Rearrange the top ten cards of the deck in any order you choose.`,
     castingCost: `Discard two cards.`,
     clear: 'instant',
+    hiddenFromSeekers: true,
     cost: { kind: 'discard', count: 2, of: 'any' },
     effect: { kind: 'rearrange_deck', count: 10 },
   },
@@ -660,6 +673,7 @@ The passenger princess is not permitted to carry their own belongings, do any re
     castingCost: `Discard at least [S10, L15] minutes worth of time bonuses.`,
     notes: `Players may not discard part of a time bonus; they must discard cards in their entirety. It is possible that players may have to discard more than the required number of minutes in order to pay for this curse.`,
     clear: 'round',
+    hiddenFromSeekers: true,
     cost: { kind: 'discard_bonus_minutes', minutes: [10, 15] },
     effect: { kind: 'zone_multiplier', factor: 1.5 },
   },
@@ -755,6 +769,7 @@ The passenger princess is not permitted to carry their own belongings, do any re
     description: `Your current hiding time, excluding bonuses, is doubled. All remaining time this run is not doubled.`,
     castingCost: `Discard six curses.`,
     clear: 'instant',
+    hiddenFromSeekers: true,
     cost: { kind: 'discard', count: 6, of: 'curse' },
     effect: { kind: 'double_hide_time' },
   },
@@ -802,6 +817,7 @@ The passenger princess is not permitted to carry their own belongings, do any re
     castingCost: `Discard a curse.`,
     notes: `"Triple rewards" means that the reward is earned three times in succession, not all at once (i.e. a radar question would have you draw two, keep one, draw two, keep one, draw two, keep one.)`,
     clear: 'round',
+    hiddenFromSeekers: true,
     cost: { kind: 'discard', count: 1, of: 'curse' },
     effect: { kind: 'predict_questions' },
   },
@@ -848,6 +864,7 @@ The passenger princess is not permitted to carry their own belongings, do any re
     castingCost: `The radius of your hiding zone is halved. This curse cannot be played during the endgame.`,
     notes: `This curse cannot be played if the hider would be outside their new zone once the curse takes effect; it must be played within a half radius of the station.`,
     clear: 'round',
+    hiddenFromSeekers: true,
     cost: { kind: 'shrink_zone', factor: 0.5 },
     effect: { kind: 'bonus_multiplier', factor: 1.5 },
   },
@@ -881,6 +898,7 @@ The passenger princess is not permitted to carry their own belongings, do any re
     description: `You may move freely within your hiding zone during this round's endgame.`,
     castingCost: `The tracker is reversed.`,
     clear: 'round',
+    hiddenFromSeekers: true,
     cost: { kind: 'external' },
     effect: { kind: 'none' },
   },

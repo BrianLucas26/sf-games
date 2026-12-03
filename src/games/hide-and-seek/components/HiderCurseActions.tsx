@@ -3,6 +3,7 @@ import { Button } from '@/components/Button'
 import { formatCountdown, secondsUntil } from '@/lib/time'
 import { HIDE_AND_SEEK_QUESTIONS } from '../../../../content/hide-and-seek/questions'
 import { cardAction, peekDeck, type PeekedCard } from '../api'
+import { curseStatus } from '../cardRules'
 import {
   isCurseActive,
   type HideAndSeekActiveCurseRow,
@@ -338,8 +339,12 @@ const HAS_ACTION = new Set(['rearrange_deck', 'search_deck', 'predict_questions'
 // searching the deck, predicting questions, calling a Long Shot guess,
 // claiming an Egg Partner / Lemon Phylactery bonus, collecting a Sniper
 // reward. Each one renders only while it has something to do.
+//
+// Also the only place curses hidden from the seekers show up (the shared
+// curse list leaves them out), so those stay listed all round with what they
+// did.
 export function HiderCurseActions(props: HiderCurseActionsProps) {
-  const relevant = props.curses.filter((c) => {
+  const needsAction = props.curses.filter((c) => {
     if (!HAS_ACTION.has(c.effect.kind) || c.state.fizzled) return false
     if (c.effect.kind === 'penalty_bonus') return !c.state.claimed
     if (c.effect.kind === 'predict_questions') return isCurseActive(c, props.now)
@@ -348,6 +353,7 @@ export function HiderCurseActions(props: HiderCurseActionsProps) {
     if (c.effect.kind === 'sniper') return c.state.stage === 'window' && !props.round.found_claimed_at
     return true
   })
+  const relevant = props.curses.filter((c) => needsAction.includes(c) || (c.hidden_from_seekers && !c.state.fizzled))
   if (relevant.length === 0 || props.round.status !== 'active') return null
 
   return (
@@ -356,8 +362,19 @@ export function HiderCurseActions(props: HiderCurseActionsProps) {
       <ul className="mt-3 space-y-3">
         {relevant.map((curse) => (
           <li key={curse.id} className="space-y-1.5">
-            <p className="text-sm font-medium text-ink">{curse.name}</p>
-            <CurseAction {...props} curse={curse} />
+            <p className="flex items-start justify-between gap-2 text-sm font-medium text-ink">
+              <span>{curse.name}</span>
+              {curse.hidden_from_seekers && (
+                <span className="shrink-0 text-[11px] font-normal text-faint">
+                  {isCurseActive(curse, props.now) ? 'Hidden from seekers' : 'Done · hidden from seekers'}
+                </span>
+              )}
+            </p>
+            {needsAction.includes(curse) ? (
+              <CurseAction {...props} curse={curse} />
+            ) : (
+              <p className="text-xs text-muted">{curseStatus(curse) ?? curse.description}</p>
+            )}
           </li>
         ))}
       </ul>

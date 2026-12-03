@@ -55,10 +55,12 @@ export function CurseTags({
   clearMode,
   durationMinutes,
   blocksQuestions,
+  hiddenFromSeekers = false,
 }: {
   clearMode: CurseClearMode
   durationMinutes: number | null
   blocksQuestions: boolean
+  hiddenFromSeekers?: boolean
 }) {
   return (
     <span className="flex flex-wrap justify-end gap-1">
@@ -68,6 +70,11 @@ export function CurseTags({
       {blocksQuestions && (
         <span className="rounded-full bg-danger/10 px-2 py-0.5 text-[11px] whitespace-nowrap text-danger">
           Blocks questions
+        </span>
+      )}
+      {hiddenFromSeekers && (
+        <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[11px] whitespace-nowrap text-accent">
+          Hidden from seekers
         </span>
       )}
     </span>
@@ -86,7 +93,12 @@ function CardBody({ card }: { card: HideAndSeekHandCardRow }) {
       <span className="flex items-start justify-between gap-2">
         <span className="font-medium text-ink">{card.name}</span>
         {card.card_type === 'curse' && card.clear_mode ? (
-          <CurseTags clearMode={card.clear_mode} durationMinutes={card.duration_minutes} blocksQuestions={card.blocks_questions} />
+          <CurseTags
+            clearMode={card.clear_mode}
+            durationMinutes={card.duration_minutes}
+            blocksQuestions={card.blocks_questions}
+            hiddenFromSeekers={card.hidden_from_seekers}
+          />
         ) : (
           <span className={`rounded-full px-2 py-0.5 text-[11px] whitespace-nowrap ${TYPE_BADGE[card.card_type]}`}>
             {CARD_TYPE_LABEL[card.card_type]}

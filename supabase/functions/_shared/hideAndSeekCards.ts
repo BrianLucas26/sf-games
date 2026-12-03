@@ -26,6 +26,7 @@ export interface ActiveCurse {
   name: string
   clear_mode: string
   blocks_questions: boolean
+  hidden_from_seekers: boolean
   duration_minutes: number | null
   effect: { kind: string; [key: string]: unknown }
   state: Record<string, unknown>
@@ -68,6 +69,7 @@ export interface HandCardRow {
   notes: string | null
   clear_mode: string | null
   blocks_questions: boolean
+  hidden_from_seekers: boolean
   duration_minutes: number | null
   benchmark_label: string | null
   cost: { kind: string; [key: string]: unknown } | null
@@ -191,6 +193,7 @@ export function handCardFields(card: ResolvedCard) {
     notes: card.notes,
     clear_mode: card.clear,
     blocks_questions: card.blocksQuestions,
+    hidden_from_seekers: card.hiddenFromSeekers,
     duration_minutes: card.durationMinutes,
     benchmark_label: card.benchmarkLabel,
     cost: card.cost,
@@ -394,6 +397,9 @@ export function checkAsk({ round, question, curses, roundQuestions, location, co
  * (Void's veto roll, Chasm's randomize roll, Overflowing Chalice, counters),
  * then a free question, then a Soothsayer prediction, then Spotty Memory's
  * re-roll. Returns the saved question.
+ *
+ * Notes are on the question, which both teams read, so a curse hidden from
+ * the seekers never writes one. The hiders see its result in their reward.
  */
 export async function afterAsk(
   admin: SupabaseClient,
@@ -423,7 +429,8 @@ export async function afterAsk(
     const reward = Number(curse.effect.reward ?? 3)
     vetoed = true
     update = { ...update, ...vetoedFields() }
-    notes.push(`${curse.name}: the hiders trapped this question. Vetoed, and they draw ${reward}.`)
+    // The trap is no secret once it springs -- but what it pays the hiders is.
+    notes.push(`${curse.name}: the hiders trapped this question -- vetoed.`)
     await updateCurse(admin, curse.id, { cleared_at: nowIso, state: { ...curse.state, triggered_by: askedKey } })
     await drawIntoOffer(admin, { gameId, round, count: reward, keepCount: reward, questionId: row.id, size })
   }
@@ -434,6 +441,9 @@ export async function afterAsk(
     const remaining = Number(curse.state.remaining ?? 0)
     if (remaining <= 0) continue
     const state: Record<string, unknown> = { ...curse.state, remaining: remaining - 1 }
+    const note = (text: string) => {
+      if (!curse.hidden_from_seekers) notes.push(text)
+    }
 
     switch (curse.effect.modifier) {
       case 'veto_chance': {
@@ -442,9 +452,9 @@ export async function afterAsk(
         if (rollHits(roll)) {
           vetoed = true
           update = { ...update, ...vetoedFields() }
-          notes.push(`${curse.name}: rolled ${roll} -- vetoed.`)
+          note(`${curse.name}: rolled ${roll} -- vetoed.`)
         } else {
-          notes.push(`${curse.name}: rolled ${roll} -- the question stands.`)
+          note(`${curse.name}: rolled ${roll} -- the question stands.`)
         }
         break
       }
@@ -452,7 +462,7 @@ export async function afterAsk(
         if (vetoed) break
         const roll = rollD6()
         if (!rollHits(roll)) {
-          notes.push(`${curse.name}: rolled ${roll} -- the question stands.`)
+          note(`${curse.name}: rolled ${roll} -- the question stands.`)
           break
         }
         const { data: asked } = await admin.from('hide_and_seek_questions').select('*').eq('round_id', round.id)
@@ -461,21 +471,21 @@ export async function afterAsk(
         if (next) {
           update = { ...update, ...randomizedFields(row, next) }
           row = { ...row, ...randomizedFields(row, next) }
-          notes.push(`${curse.name}: rolled ${roll} -- randomized from “${params.row.prompt}”.`)
+          note(`${curse.name}: rolled ${roll} -- randomized from “${params.row.prompt}”.`)
         } else {
-          notes.push(`${curse.name}: rolled ${roll}, but there was no question left to swap in.`)
+          note(`${curse.name}: rolled ${roll}, but there was no question left to swap in.`)
         }
         break
       }
       case 'extra_draw':
         update.draw_bonus = (update.draw_bonus ?? row.draw_bonus) + 1
-        notes.push(`${curse.name}: the hiders draw one extra card.`)
+        note(`${curse.name}: the hiders draw one extra card.`)
         break
       case 'on_moving_transit':
-        notes.push(`${curse.name}: asked on moving transit.`)
+        note(`${curse.name}: asked on moving transit.`)
         break
       case 'may_lie':
-        notes.push(`${curse.name}: the hiders may lie on one of these questions.`)
+        note(`${curse.name}: the hiders may lie on one of these questions.`)
         break
     }
 
@@ -492,10 +502,8 @@ export async function afterAsk(
       .eq('free_questions', round.free_questions)
       .select('id')
       .maybeSingle()
-    if (spent) {
-      update.is_free = true
-      notes.push('Free question -- the hiders draw nothing for it.')
-    }
+    // No note: the hiders' log marks it free.
+    if (spent) update.is_free = true
   }
 
   // 4. Soothsayer: compare against the hiders' open prediction.
@@ -509,12 +517,10 @@ export async function afterAsk(
     await admin.from('hide_and_seek_hider_picks').update({ resolved_at: nowIso }).eq('id', prediction.id)
     const curse = curses.find((c) => c.id === prediction.active_curse_id)
     if (!curse || vetoed) continue
-    if (prediction.question_key === askedKey) {
-      update.reward_multiplier = 3
-      notes.push(`${curse.name}: the hiders predicted this question -- triple reward.`)
-    } else {
-      update.reward_multiplier = 0
-      notes.push(`${curse.name}: the hiders predicted a different question -- no reward.`)
+    const right = prediction.question_key === askedKey
+    update.reward_multiplier = right ? 3 : 0
+    if (!curse.hidden_from_seekers) {
+      notes.push(`${curse.name}: the hiders predicted ${right ? 'this question -- triple reward' : 'a different question -- no reward'}.`)
     }
   }
 

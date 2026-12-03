@@ -103,6 +103,7 @@ export interface HideAndSeekHandCardRow {
   notes: string | null
   clear_mode: CurseClearMode | null
   blocks_questions: boolean
+  hidden_from_seekers: boolean
   duration_minutes: number | null
   benchmark_label: string | null
   cost: ResolvedCastingCost | null
@@ -125,6 +126,8 @@ export interface HideAndSeekActiveCurseRow {
   notes: string | null
   clear_mode: CurseClearMode
   blocks_questions: boolean
+  // Only the hiders can read it (RLS); the seekers never receive the row.
+  hidden_from_seekers: boolean
   duration_minutes: number | null
   benchmark_value: string | null
   played_by_player_id: string | null

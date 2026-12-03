@@ -9,6 +9,8 @@ import { CurseTags } from './CurseHand'
 interface ActiveCursesProps {
   gameId: string
   // Every curse played this round, live or not -- the ended ones go in the history.
+  // Curses hidden from the seekers are left out here; the hiders see those in
+  // HiderCurseActions.
   curses: HideAndSeekActiveCurseRow[]
   roundActive: boolean
   myRole: HideAndSeekRole | null
@@ -26,9 +28,12 @@ function endedLabel(curse: HideAndSeekActiveCurseRow): string {
 // curses wait for a seeker to tap "Curse cleared"; round-long ones just stand.
 // Ended and fizzled curses collapse into a history underneath. Rendered by
 // the board on a ticking `now`, so the countdowns stay live.
-export function ActiveCurses({ gameId, curses, roundActive, myRole, now, onChanged }: ActiveCursesProps) {
+export function ActiveCurses({ gameId, curses: played, roundActive, myRole, now, onChanged }: ActiveCursesProps) {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  // Both teams see the same list: only the curses the seekers have to deal with.
+  const curses = played.filter((c) => !c.hidden_from_seekers)
 
   const live = roundActive ? curses.filter((c) => isCurseActive(c, now)) : []
   const ended = curses.filter((c) => !live.includes(c)).reverse()
