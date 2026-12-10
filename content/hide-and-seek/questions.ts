@@ -21,8 +21,15 @@
 //
 // GAME SIZE: the game has two sizes, small and large. `sizes` lists which
 // sizes offer the question; leave it off to offer it in both. Questions that
-// only make sense over a bigger area (Tentacles, the 10-mile Thermometer, most
-// photos) are `sizes: LARGE_ONLY`.
+// only make sense over a bigger area (Tentacles, most photos) are
+// `sizes: LARGE_ONLY`.
+//
+// SF ONLY: the game is played inside San Francisco (about 7 mi across), so
+// the card questions that can't split the city are left out -- the state /
+// county / city / borough matching and border measuring (the San Francisco
+// group's neighborhood and district matching replaces them), landmass, the
+// 10 mi Thermometer, and Radars of 10 mi and up. Transit uses Caltrain and
+// Muni Metro in place of the cards' high speed train line and rail station.
 //
 // `minutes` is how long the hiders have to answer, shown as text only -- the
 // app doesn't time it.
@@ -134,15 +141,8 @@ export const HIDE_AND_SEEK_QUESTIONS: HideAndSeekQuestion[] = [
     matching('station-name-length', "station's name length", 'Station name length'),
     matching('street-or-path', 'street or path'),
   ]),
-  ...group('Administrative divisions', [
-    matching('1st-admin', '1st admin division (state)', 'State'),
-    matching('2nd-admin', '2nd admin division (county)', 'County'),
-    matching('3rd-admin', '3rd admin division (municipality, city, or town)', 'City or town'),
-    matching('4th-admin', '4th admin division (borough)', 'Borough'),
-  ]),
   ...group('Natural', [
     matching('mountain', 'mountain'),
-    matching('landmass', 'landmass'),
     matching('park', 'park'),
   ]),
   ...group('Places of interest', [
@@ -179,14 +179,8 @@ export const HIDE_AND_SEEK_QUESTIONS: HideAndSeekQuestion[] = [
   // Measuring -- "Compared to me, are you closer to or further from _____?"
   ...group('Transit', [
     measuring('commercial-airport', 'a commercial airport'),
-    measuring('high-speed-train-line', 'a high speed train line'),
-    measuring('rail-station', 'a rail station'),
-  ]),
-  ...group('Borders', [
-    measuring('international-border', 'an international border'),
-    measuring('1st-admin-border', 'a 1st admin border (state)', 'State border'),
-    measuring('2nd-admin-border', 'a 2nd admin border (county)', 'County border'),
-    measuring('4th-admin-border', 'a 4th admin border (borough)', 'Borough border'),
+    measuring('caltrain-line', 'the Caltrain line', 'Caltrain line'),
+    measuring('muni-metro-station', 'a Muni Metro station'),
   ]),
   ...group('Natural', [
     measuring('sea-level', 'sea level'),
@@ -212,7 +206,6 @@ export const HIDE_AND_SEEK_QUESTIONS: HideAndSeekQuestion[] = [
   // Thermometer
   thermometer('half-mile', '0.5 mi (805 m)'),
   thermometer('3mi', '3 mi (4.8 km)'),
-  thermometer('10mi', '10 mi (16 km)', LARGE_ONLY),
 
   // Radar
   radar('quarter-mile', '0.25 mi (402 m)'),
@@ -220,10 +213,6 @@ export const HIDE_AND_SEEK_QUESTIONS: HideAndSeekQuestion[] = [
   radar('1mi', '1 mi (1.6 km)'),
   radar('3mi', '3 mi (4.8 km)'),
   radar('5mi', '5 mi (8 km)'),
-  radar('10mi', '10 mi (16 km)'),
-  radar('25mi', '25 mi (40 km)'),
-  radar('50mi', '50 mi (80.5 km)'),
-  radar('100mi', '100 mi (160.9 km)'),
   {
     ...RADAR,
     id: 'radar-choose',
