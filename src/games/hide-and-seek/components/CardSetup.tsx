@@ -1,6 +1,6 @@
-// The host's optional deck setup in the lobby: which curse sets are in and how
-// many copies of each power-up. Stored in games.settings as
-// HideAndSeekDeckSettings; time bonuses always stay in.
+// The host's optional deck setup in the lobby: which curse sets are in, whether
+// curses that cost money are left out, and how many copies of each power-up.
+// Stored in games.settings as HideAndSeekDeckSettings; time bonuses always stay in.
 import { useState, type ReactNode } from 'react'
 import { HIDE_AND_SEEK_CURSES } from '../../../../content/hide-and-seek/curses'
 import {
@@ -12,6 +12,11 @@ import {
 } from '../../../../content/hide-and-seek/deck'
 import { HIDE_AND_SEEK_POWERUPS, type HideAndSeekPowerup } from '../../../../content/hide-and-seek/powerups'
 import { HIDE_AND_SEEK_TIME_BONUSES } from '../../../../content/hide-and-seek/time-bonuses'
+
+// "Anonymous Benefactor, Egg Partner, ..." -- the curses the money option leaves out.
+const MONEY_CURSE_NAMES = HIDE_AND_SEEK_CURSES.filter((c) => c.costsMoney)
+  .map((c) => c.name.replace(/^Curse of (the )?/, ''))
+  .join(', ')
 
 export function CardSetup({
   settings,
@@ -25,8 +30,11 @@ export function CardSetup({
   const curseCount = HIDE_AND_SEEK_CURSES.filter((c) => curseIncluded(c, settings))
     .reduce((sum, c) => sum + (c.copies ?? 1), 0)
 
+  const excludeMoney = settings.exclude_money_curses === true
+
+  // A set's count follows the money option, so it always says what that box adds.
   function curseCountFor(id: string): number {
-    return HIDE_AND_SEEK_CURSES.filter((c) => c.expansion === id)
+    return HIDE_AND_SEEK_CURSES.filter((c) => c.expansion === id && !(excludeMoney && c.costsMoney))
       .reduce((sum, c) => sum + (c.copies ?? 1), 0)
   }
 
@@ -41,11 +49,15 @@ export function CardSetup({
 
   const hasPowerupChanges = settings.powerup_copies != null && Object.keys(settings.powerup_copies).length > 0
 
-  const isStandard = settings.curse_expansions === undefined && !hasPowerupChanges
+  const isStandard = settings.curse_expansions === undefined && !excludeMoney && !hasPowerupChanges
 
   function toggleExpansion(id: string, on: boolean): void {
     const next = CURSE_EXPANSIONS.map((e) => e.id).filter((x) => (x === id ? on : enabled.includes(x)))
     onChange({ ...settings, curse_expansions: next.length === CURSE_EXPANSIONS.length ? undefined : next })
+  }
+
+  function toggleMoney(on: boolean): void {
+    onChange({ ...settings, exclude_money_curses: on ? true : undefined })
   }
 
   function setCopies(powerup: HideAndSeekPowerup, n: number): void {
@@ -127,7 +139,23 @@ export function CardSetup({
                 )
               })}
             </div>
-            {enabled.length === 0 && (
+            <label
+              className={`mt-2 flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 transition-colors ${
+                excludeMoney ? 'border-accent/60 bg-accent/10' : 'border-border-strong hover:bg-surface-hover'
+              }`}
+            >
+              <input
+                type="checkbox"
+                className="mt-0.5 accent-accent"
+                checked={excludeMoney}
+                onChange={(e) => toggleMoney(e.target.checked)}
+              />
+              <span>
+                <span className="block text-sm font-medium text-ink">Leave out curses that cost money</span>
+                <span className="block text-xs text-faint">{MONEY_CURSE_NAMES}</span>
+              </span>
+            </label>
+            {curseCount === 0 && (
               <p className="mt-2 text-xs text-faint">
                 No curses: the hiders will only draw time bonuses and power-ups.
               </p>

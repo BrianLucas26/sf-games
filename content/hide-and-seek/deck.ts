@@ -33,16 +33,20 @@ export const MAX_POWERUP_COPIES = 10
 /**
  * The host's card choices from the lobby, stored in games.settings next to the
  * other Hide and Seek settings. A missing field means the content files'
- * defaults: every curse set, and each power-up's `copies`.
+ * defaults: every curse set, curses that cost money left in, and each
+ * power-up's `copies`.
  */
 export interface HideAndSeekDeckSettings {
   curse_expansions?: CurseExpansion[]
+  // Leave out the curses marked `costsMoney` in curses.ts.
+  exclude_money_curses?: boolean
   // Power-up id -> copies in the deck. Only the ids the host changed are listed.
   powerup_copies?: Record<string, number>
 }
 
 /** Whether this game's deck includes the curse. */
 export function curseIncluded(curse: HideAndSeekCurse, settings: HideAndSeekDeckSettings): boolean {
+  if (settings.exclude_money_curses === true && curse.costsMoney) return false
   return settings.curse_expansions === undefined || settings.curse_expansions.includes(curse.expansion)
 }
 
@@ -73,6 +77,10 @@ export function deckSettingsError(settings: unknown): string | null {
     for (const id of s.curse_expansions) {
       if (!CURSE_EXPANSIONS.some((e) => e.id === id)) return 'Unknown curse set in card setup.'
     }
+  }
+
+  if (s.exclude_money_curses !== undefined && typeof s.exclude_money_curses !== 'boolean') {
+    return 'Card setup is invalid.'
   }
 
   if (s.powerup_copies !== undefined) {
