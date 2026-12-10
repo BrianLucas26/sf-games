@@ -2,9 +2,10 @@ import { corsHeaders } from '../_shared/cors.ts'
 import { json } from '../_shared/response.ts'
 import { createServiceRoleClient } from '../_shared/supabaseAdmin.ts'
 import { getRequestUser } from '../_shared/getRequestUser.ts'
-import { createRound, fullDeckKeys, HttpError, readBody } from '../_shared/hideAndSeek.ts'
+import { createRound, HttpError, readBody } from '../_shared/hideAndSeek.ts'
+import { deckKeys, deckSettingsError, type HideAndSeekDeckSettings } from '../../../content/hide-and-seek/deck.ts'
 
-interface HideAndSeekSettings {
+interface HideAndSeekSettings extends HideAndSeekDeckSettings {
   hiding_period_minutes: number
   rounds_per_team: number
   max_seek_minutes: number
@@ -77,8 +78,10 @@ Deno.serve(async (req) => {
     if (!['small', 'large'].includes(settings.game_size)) {
       return json({ error: 'Game size must be small or large.' }, 400)
     }
-    if (fullDeckKeys().length === 0) {
-      return json({ error: 'The deck is empty -- add cards to the content/hide-and-seek-*.ts files.' }, 500)
+    const deckError = deckSettingsError(settings)
+    if (deckError) return json({ error: deckError }, 400)
+    if (deckKeys(settings).length === 0) {
+      return json({ error: 'The deck is empty -- turn some cards on in Card setup.' }, 400)
     }
 
     const { error: stateError } = await admin.from('hide_and_seek_game_state').insert({

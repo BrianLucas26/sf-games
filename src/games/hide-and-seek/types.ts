@@ -7,6 +7,7 @@ import type {
   ResolvedCastingCost,
   ResolvedCurseEffect,
 } from '../../../content/hide-and-seek/rules'
+import type { HideAndSeekDeckSettings } from '../../../content/hide-and-seek/deck'
 import { curseInEffect } from '../../../content/hide-and-seek/rules'
 
 export type { CurseClearMode, HideAndSeekCardType, HideAndSeekGameSize }
@@ -201,7 +202,7 @@ export type HideAndSeekMapMarkRow = MarkData & {
 }
 
 // The shape stored in games.settings when game_type = 'hide-and-seek'.
-export interface HideAndSeekSettings {
+export interface HideAndSeekSettings extends HideAndSeekDeckSettings {
   hiding_period_minutes: number
   rounds_per_team: number
   max_seek_minutes: number // 0 = no limit

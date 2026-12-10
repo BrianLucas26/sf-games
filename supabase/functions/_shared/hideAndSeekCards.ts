@@ -1,5 +1,5 @@
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
-import { fullDeckKeys, resolveCard, type ResolvedCard } from '../../../content/hide-and-seek/deck.ts'
+import { resolveCard, type ResolvedCard } from '../../../content/hide-and-seek/deck.ts'
 import { questionsForSize, type HideAndSeekQuestion } from '../../../content/hide-and-seek/questions.ts'
 import {
   curseInEffect,
@@ -10,7 +10,7 @@ import {
   type HideAndSeekGameSize,
 } from '../../../content/hide-and-seek/rules.ts'
 import { haversineDistanceMeters } from './haversine.ts'
-import { HttpError, shuffle, type HideAndSeekRound } from './hideAndSeek.ts'
+import { HttpError, loadDeckKeys, shuffle, type HideAndSeekRound } from './hideAndSeek.ts'
 
 // The card engine behind Hide and Seek's edge functions: drawing from the
 // deck, and every curse effect the app enforces on questions and draws. The
@@ -154,13 +154,14 @@ export async function drawKeys(admin: SupabaseClient, roundId: string, count: nu
   if (count <= 0) return []
   const { data: deck } = await admin
     .from('hide_and_seek_decks')
-    .select('draw_pile, removed_keys')
+    .select('draw_pile, removed_keys, game_id')
     .eq('round_id', roundId)
     .single()
   if (!deck) throw new HttpError(500, 'Deck not found.')
 
   const removed = new Set<string>(deck.removed_keys ?? [])
   let pile: string[] = deck.draw_pile ?? []
+  let gameDeck: string[] | null = null
   const drawn: string[] = []
   for (let i = 0; i < count; i++) {
     if (pile.length === 0) {
@@ -170,7 +171,8 @@ export async function drawKeys(admin: SupabaseClient, roundId: string, count: nu
         .eq('round_id', roundId)
         .in('status', ['offered', 'held'])
       const held = (inHand ?? []).map((c) => c.card_key as string)
-      pile = shuffle(withoutKeys(fullDeckKeys().filter((k) => !removed.has(k)), [...held, ...drawn]))
+      gameDeck ??= await loadDeckKeys(admin, deck.game_id as string)
+      pile = shuffle(withoutKeys(gameDeck.filter((k) => !removed.has(k)), [...held, ...drawn]))
       if (pile.length === 0) break
     }
     drawn.push(pile[0])
