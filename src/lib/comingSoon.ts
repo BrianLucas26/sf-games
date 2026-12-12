@@ -1,10 +1,10 @@
 // Slugs shown as "Coming Soon!" and disabled on the create page -- doesn't
 // touch game_types.is_active, since that would hide the game entirely
 // rather than show it as coming soon. turf-war is feature-complete but
-// paused; hide-and-seek/territory-control are placeholder scaffolds with
-// no real mechanics yet. lockout is live for real play. Remove a slug here
+// paused; territory-control is a placeholder scaffold with no real mechanics
+// yet. lockout and hide-and-seek are live for real play. Remove a slug here
 // once that game is ready for real play.
-const BASE_COMING_SOON = ['turf-war', 'hide-and-seek', 'territory-control']
+const BASE_COMING_SOON = ['turf-war', 'territory-control']
 
 // Set VITE_UNLOCK_ALL_GAMES=true in .env.local to make every game playable in
 // this build, so in-progress games can be played locally from main while
