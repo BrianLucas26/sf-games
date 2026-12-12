@@ -1,7 +1,5 @@
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2'
-import { fullDeckKeys } from '../../../content/hide-and-seek/deck.ts'
-
-export { fullDeckKeys }
+import { deckKeys, type HideAndSeekDeckSettings } from '../../../content/hide-and-seek/deck.ts'
 
 // Hide-and-seek-only helpers shared by its ~10 edge functions -- every one of
 // them needs the same "who is calling, which round is live, are they hiding
@@ -111,6 +109,17 @@ export function shuffle<T>(items: T[]): T[] {
   return arr
 }
 
+/**
+ * Every card key in this game's deck, from the host's lobby card choices.
+ * games.settings is locked once the game starts (update-game-settings), so
+ * it stands as the game's snapshot of them.
+ */
+export async function loadDeckKeys(admin: SupabaseClient, gameId: string): Promise<string[]> {
+  const { data: game, error } = await admin.from('games').select('settings').eq('id', gameId).single()
+  if (error || !game) throw new HttpError(500, error?.message ?? 'Game not found.')
+  return deckKeys((game.settings ?? {}) as HideAndSeekDeckSettings)
+}
+
 // Creates a round (plus its fresh shuffled deck). Shared by hide-and-seek-start
 // (round 1) and hide-and-seek-start-round (every round after). Returns null
 // if that round number already exists -- two players tapping "start next
@@ -151,7 +160,7 @@ export async function createRound(
 
   const { error: deckError } = await admin
     .from('hide_and_seek_decks')
-    .insert({ round_id: round.id, game_id: params.gameId, draw_pile: shuffle(fullDeckKeys()) })
+    .insert({ round_id: round.id, game_id: params.gameId, draw_pile: shuffle(await loadDeckKeys(admin, params.gameId)) })
   if (deckError) throw new HttpError(500, deckError.message)
 
   return round as HideAndSeekRound

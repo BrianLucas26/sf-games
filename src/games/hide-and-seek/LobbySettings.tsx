@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Field, Select, TextInput } from '@/components/Field'
 import { supabase } from '@/lib/supabaseClient'
 import { updateGameSettings } from '@/lib/gameApi'
+import { CardSetup } from './components/CardSetup'
 import { DEFAULT_HIDE_AND_SEEK_SETTINGS, type HideAndSeekSettings } from './types'
 
 export function LobbySettings({ gameId }: { gameId: string }) {
@@ -22,16 +23,24 @@ export function LobbySettings({ gameId }: { gameId: string }) {
       })
   }, [gameId])
 
+  // Saves run one after another, so the last tap is what's stored even when
+  // several requests are in flight (e.g. tapping a stepper quickly).
+  const saveQueue = useRef<Promise<unknown>>(Promise.resolve())
+  const saveCount = useRef(0)
+
   async function save(next: HideAndSeekSettings) {
     setSettings(next)
     setSaving(true)
     setError(null)
+    const mine = ++saveCount.current
+    const run = saveQueue.current.then(() => updateGameSettings({ gameId, settings: next }))
+    saveQueue.current = run.catch(() => undefined)
     try {
-      await updateGameSettings({ gameId, settings: next })
+      await run
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save settings.')
     } finally {
-      setSaving(false)
+      if (mine === saveCount.current) setSaving(false)
     }
   }
 
@@ -101,6 +110,8 @@ export function LobbySettings({ gameId }: { gameId: string }) {
           onChange={(e) => save({ ...settings, hand_limit: Number(e.target.value) })}
         />
       </Field>
+
+      <CardSetup settings={settings} onChange={(deck) => save({ ...settings, ...deck })} />
 
       <p className="text-xs text-faint">
         Game size also scales the cards: a curse that lasts 30 minutes in a small game lasts 45 in a large
