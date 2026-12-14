@@ -16,6 +16,8 @@ type MarkKind = 'half_plane' | 'circle' | 'freehand' | 'region'
 
 const MAX_FREEHAND_POINTS = 2000
 const MAX_REGIONS = 500
+// Mirrors RegionSetKey in src/games/hide-and-seek/types.ts.
+const REGION_SET_KEYS = ['neighborhoods', 'districts', 'counties', 'cities']
 
 function isLngLat(value: unknown): value is [number, number] {
   return (
@@ -38,7 +40,8 @@ function validateMarkData(kind: MarkKind, data: Record<string, unknown>): Record
       return { a: data.a, b: data.b, side: data.side }
     case 'circle':
       if (!isLngLat(data.center)) return null
-      if (typeof data.radius_km !== 'number' || !(data.radius_km > 0 && data.radius_km <= 50)) return null
+      // km; about 62 mi, room for a 50 mi circle in a Bay Area game.
+      if (typeof data.radius_km !== 'number' || !(data.radius_km > 0 && data.radius_km <= 100)) return null
       if (data.shade !== 'inside' && data.shade !== 'outside') return null
       return { center: data.center, radius_km: data.radius_km, shade: data.shade }
     case 'freehand':
@@ -47,7 +50,7 @@ function validateMarkData(kind: MarkKind, data: Record<string, unknown>): Record
       return { points: data.points }
     case 'region': {
       // One mark per cross-out action: every region it covers, with names.
-      if (data.region_set !== 'neighborhoods' && data.region_set !== 'districts') return null
+      if (typeof data.region_set !== 'string' || !REGION_SET_KEYS.includes(data.region_set)) return null
       const ids = data.region_ids
       const names = data.names
       if (!Array.isArray(ids) || !Array.isArray(names)) return null

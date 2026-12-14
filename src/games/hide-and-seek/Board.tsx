@@ -45,7 +45,7 @@ export function Board({ gameId }: { gameId: string }) {
     refreshHand,
     refreshMapMarks,
   } = useHideAndSeekRealtime(gameId)
-  const regions = useRegionSets()
+  const regions = useRegionSets(gameState?.game_size ?? null)
   const now = useNow()
   const [teams, setTeams] = useState<TeamRow[]>([])
   const [players, setPlayers] = useState<PlayerRow[]>([])
@@ -239,6 +239,7 @@ export function Board({ gameId }: { gameId: string }) {
       marks={roundMarks}
       askPoints={askPoints}
       editable={myRole === 'seeker' && roundActive}
+      gameSize={gameState.game_size}
       zones={mapZones}
       hidingZone={hidingZone}
       canMeasure={myRole === 'hider'}
