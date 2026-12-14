@@ -15,12 +15,12 @@ interface HideAndSeekSettings extends HideAndSeekDeckSettings {
 }
 
 const DEFAULTS: HideAndSeekSettings = {
-  hiding_period_minutes: 30,
+  hiding_period_minutes: 60,
   rounds_per_team: 1,
   max_seek_minutes: 0,
   hand_limit: 6,
   win_condition: 'total_time',
-  game_size: 'large',
+  game_size: 'small',
 }
 
 function isWholeNumberInRange(value: unknown, min: number, max: number): value is number {

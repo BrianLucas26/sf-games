@@ -180,7 +180,13 @@ export interface HideAndSeekHiderPickRow {
 // --- Map markup. Validated server-side by hide-and-seek-map-marks. ---
 
 export type LngLat = [number, number]
-export type RegionSetKey = 'neighborhoods' | 'districts'
+export type RegionSetKey = 'neighborhoods' | 'districts' | 'counties' | 'cities'
+
+/** The map overlays (and Cross out sets) each game size uses: SF's for small, the Bay Area's for large. */
+export const REGION_SETS_BY_SIZE: Record<HideAndSeekGameSize, RegionSetKey[]> = {
+  small: ['neighborhoods', 'districts'],
+  large: ['counties', 'cities'],
+}
 
 export type MarkData =
   | { kind: 'half_plane'; data: { a: LngLat; b: LngLat; side: 'left' | 'right' } }
@@ -212,12 +218,12 @@ export interface HideAndSeekSettings extends HideAndSeekDeckSettings {
 }
 
 export const DEFAULT_HIDE_AND_SEEK_SETTINGS: HideAndSeekSettings = {
-  hiding_period_minutes: 30,
+  hiding_period_minutes: 60,
   rounds_per_team: 1,
   max_seek_minutes: 0,
   hand_limit: 6,
   win_condition: 'total_time',
-  game_size: 'large',
+  game_size: 'small',
 }
 
 /** Still doing something: not cleared, not expired, didn't fizzle on its die roll. */

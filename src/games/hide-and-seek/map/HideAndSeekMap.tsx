@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import mapboxgl, { type ExpressionSpecification } from 'mapbox-gl'
 import 'mapbox-gl/dist/mapbox-gl.css'
 import type { RegionRow } from '@/types/geo'
-import type { HideAndSeekMapMarkRow, LngLat, MarkData, RegionSetKey } from '../types'
+import type { HideAndSeekGameSize, HideAndSeekMapMarkRow, LngLat, MarkData, RegionSetKey } from '../types'
 import { circleRing, markToFeatures } from './geometry'
 import { REGION_SET_COLORS } from './style'
 
@@ -11,7 +11,15 @@ if (mapboxToken) {
   mapboxgl.accessToken = mapboxToken
 }
 
-const REGION_SETS: RegionSetKey[] = ['neighborhoods', 'districts']
+const REGION_SETS: RegionSetKey[] = ['neighborhoods', 'districts', 'counties', 'cities']
+// The bigger division of each size: thicker outline, bigger labels.
+const MAJOR_REGION_SETS = new Set<RegionSetKey>(['districts', 'counties'])
+// Where the map opens: San Francisco for a small game, the BART + Caltrain Bay Area for a large one.
+const MAP_VIEW: Record<HideAndSeekGameSize, { center: LngLat; zoom: number }> = {
+  small: { center: [-122.4394, 37.7599], zoom: 11.3 },
+  large: { center: [-122.1, 37.55], zoom: 8.8 },
+}
+
 const MARK_COLOR = '#f5c542'
 const DRAFT_COLOR = '#d97757'
 const ZONE_COLORS: Record<MapZone['kind'], string> = { hiding: '#4ade80', exclusion: '#f87171' }
@@ -38,14 +46,16 @@ export interface MapZone {
 }
 
 export interface HideAndSeekMapProps {
-  neighborhoods: RegionRow[]
-  districts: RegionRow[]
-  showNeighborhoods: boolean
-  showDistricts: boolean
+  // Every region set's regions (sets this game size doesn't use are empty arrays).
+  regions: Record<RegionSetKey, RegionRow[]>
+  // The region sets drawn right now (outline, labels, tappable fill).
+  visibleSets: RegionSetKey[]
   marks: HideAndSeekMapMarkRow[]
   // Regions picked with the cross-out tool but not saved yet.
   selectedRegionIds?: string[]
   draft?: MarkData | null
+  // The game's size, which picks where the map opens (SF vs Bay Area).
+  gameSize: HideAndSeekGameSize
   // Tapped points of an in-progress shape, drawn as dots.
   draftPoints?: LngLat[]
   askPoints?: AskPoint[]
@@ -135,10 +145,8 @@ function regionFillOpacity(overlayVisible: boolean): ExpressionSpecification {
 // a single "color each region" choropleth -- it borrows the same conventions
 // (token setup, dark style, promoteId for feature-state).
 export function HideAndSeekMap({
-  neighborhoods,
-  districts,
-  showNeighborhoods,
-  showDistricts,
+  regions,
+  visibleSets,
   marks,
   selectedRegionIds = NO_IDS,
   draft = null,
@@ -146,6 +154,7 @@ export function HideAndSeekMap({
   askPoints = [],
   zones = NO_ZONES,
   penActive = false,
+  gameSize,
   onMapClick,
   onStroke,
   className,
@@ -156,16 +165,17 @@ export function HideAndSeekMap({
 
   // Mapbox handlers are bound once at load; refs let them always see the
   // latest props without tearing the map down (same approach as RegionMap).
-  const regionsRef = useRef({ neighborhoods, districts })
-  regionsRef.current = { neighborhoods, districts }
-  const visibleRef = useRef({ neighborhoods: showNeighborhoods, districts: showDistricts })
-  visibleRef.current = { neighborhoods: showNeighborhoods, districts: showDistricts }
+  const regionsRef = useRef(regions)
+  regionsRef.current = regions
+  const visibleRef = useRef(visibleSets)
+  visibleRef.current = visibleSets
   const onMapClickRef = useRef(onMapClick)
   onMapClickRef.current = onMapClick
   const onStrokeRef = useRef(onStroke)
   onStrokeRef.current = onStroke
   const penActiveRef = useRef(penActive)
   penActiveRef.current = penActive
+  const initialViewRef = useRef(MAP_VIEW[gameSize])
 
   useEffect(() => {
     if (!containerRef.current || !mapboxToken) return
@@ -173,8 +183,8 @@ export function HideAndSeekMap({
     const map = new mapboxgl.Map({
       container: containerRef.current,
       style: 'mapbox://styles/mapbox/dark-v11',
-      center: [-122.4394, 37.7599], // San Francisco
-      zoom: 11.3,
+      center: initialViewRef.current.center,
+      zoom: initialViewRef.current.zoom,
     })
     mapRef.current = map
 
@@ -228,7 +238,7 @@ export function HideAndSeekMap({
           type: 'line',
           source: set,
           layout: { visibility: 'none' },
-          paint: { 'line-color': REGION_SET_COLORS[set], 'line-width': set === 'districts' ? 2 : 1, 'line-opacity': 0.85 },
+          paint: { 'line-color': REGION_SET_COLORS[set], 'line-width': MAJOR_REGION_SETS.has(set) ? 2 : 1, 'line-opacity': 0.85 },
         })
       }
 
@@ -305,7 +315,7 @@ export function HideAndSeekMap({
             visibility: 'none',
             'text-field': ['get', 'name'],
             'text-font': LABEL_FONT,
-            'text-size': set === 'districts' ? 13 : 10,
+            'text-size': MAJOR_REGION_SETS.has(set) ? 13 : 10,
           },
           paint: { 'text-color': REGION_SET_COLORS[set], 'text-halo-color': '#000000', 'text-halo-width': 1.2 },
         })
@@ -315,7 +325,7 @@ export function HideAndSeekMap({
         if (penActiveRef.current) return
         const hit: Partial<Record<RegionSetKey, RegionRow>> = {}
         for (const set of REGION_SETS) {
-          if (!visibleRef.current[set]) continue
+          if (!visibleRef.current.includes(set)) continue
           const feature = map.queryRenderedFeatures(e.point, { layers: [`${set}-fill`] })[0]
           const regionId = feature?.properties?.regionId as string | undefined
           const region = regionsRef.current[set].find((r) => r.id === regionId)
@@ -372,23 +382,23 @@ export function HideAndSeekMap({
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapLoaded) return
-    setData(map, 'neighborhoods', regionFeatures(neighborhoods))
-    setData(map, 'neighborhoods-labels', regionLabels(neighborhoods))
-    setData(map, 'districts', regionFeatures(districts))
-    setData(map, 'districts-labels', regionLabels(districts))
-  }, [neighborhoods, districts, mapLoaded])
+    for (const set of REGION_SETS) {
+      setData(map, set, regionFeatures(regions[set]))
+      setData(map, `${set}-labels`, regionLabels(regions[set]))
+    }
+  }, [regions, mapLoaded])
 
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapLoaded) return
-    const visible = { neighborhoods: showNeighborhoods, districts: showDistricts }
     for (const set of REGION_SETS) {
+      const visible = visibleSets.includes(set)
       for (const layer of ['outline', 'label']) {
-        map.setLayoutProperty(`${set}-${layer}`, 'visibility', visible[set] ? 'visible' : 'none')
+        map.setLayoutProperty(`${set}-${layer}`, 'visibility', visible ? 'visible' : 'none')
       }
-      map.setPaintProperty(`${set}-fill`, 'fill-opacity', regionFillOpacity(visible[set]))
+      map.setPaintProperty(`${set}-fill`, 'fill-opacity', regionFillOpacity(visible))
     }
-  }, [showNeighborhoods, showDistricts, mapLoaded])
+  }, [visibleSets, mapLoaded])
 
   const excludedRegionIds = useMemo(
     () => new Set(marks.flatMap((m) => (m.kind === 'region' ? m.data.region_ids : []))),
@@ -401,14 +411,14 @@ export function HideAndSeekMap({
     if (!map || !mapLoaded) return
     setData(map, 'marks', collection(marks.flatMap((m) => markToFeatures(m.id, m))))
     for (const set of REGION_SETS) {
-      for (const region of set === 'neighborhoods' ? neighborhoods : districts) {
+      for (const region of regions[set]) {
         map.setFeatureState(
           { source: set, id: region.id },
           { excluded: excludedRegionIds.has(region.id), selected: selectedIds.has(region.id) },
         )
       }
     }
-  }, [marks, excludedRegionIds, selectedIds, neighborhoods, districts, mapLoaded])
+  }, [marks, excludedRegionIds, selectedIds, regions, mapLoaded])
 
   useEffect(() => {
     const map = mapRef.current

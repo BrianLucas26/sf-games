@@ -4,11 +4,11 @@ import type { LngLat, MarkData } from '../types'
 // draw. Shaded areas are real polygons so Mapbox fills them; "everything
 // outside this circle" is a huge rectangle with the circle cut out as a hole.
 
-// Far enough past San Francisco in every direction that shaded half-planes
-// and outside-of-circle masks never show an edge at any zoom a player uses.
+// Far enough past the whole Bay Area in every direction that shaded half-planes
+// and outside-of-circle masks never show an edge at any zoom -- even for a 50 mi circle.
 const BOUNDS: [LngLat, LngLat] = [
-  [-124.5, 36.8],
-  [-120.5, 39.0],
+  [-125.5, 35.5],
+  [-119.0, 40.5],
 ]
 // In Web Mercator units -- about 3.6 degrees of longitude.
 const HALF_PLANE_REACH = 0.01
@@ -161,12 +161,15 @@ export function distanceKm(a: LngLat, b: LngLat): number {
 const KM_PER_MILE = 1.609344
 const FEET_PER_MILE = 5280
 
-/** "0.42 mi (680 m)", or feet/meters under a tenth of a mile. */
+/** "0.42 mi", or feet under a tenth of a mile. */
 export function formatDistance(km: number): string {
   const miles = km / KM_PER_MILE
-  const imperial = miles < 0.1 ? `${Math.round(miles * FEET_PER_MILE)} ft` : `${miles.toFixed(2)} mi`
-  const metric = km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(2)} km`
-  return `${imperial} (${metric})`
+  return miles < 0.1 ? `${Math.round(miles * FEET_PER_MILE)} ft` : `${miles.toFixed(2)} mi`
+}
+
+/** A stored radius_km as miles for display: 0.804672 -> "0.5 mi", 1.609344 -> "1 mi". */
+export function formatRadiusMiles(km: number): string {
+  return `${Number((km / KM_PER_MILE).toFixed(2))} mi`
 }
 
 export function describeMark(mark: MarkData): string {
@@ -178,7 +181,7 @@ export function describeMark(mark: MarkData): string {
       return 'Ruled out one side of a line'
     }
     case 'circle':
-      return `Ruled out ${mark.data.shade} ${mark.data.radius_km} km circle`
+      return `Ruled out ${mark.data.shade} ${formatRadiusMiles(mark.data.radius_km)} circle`
     case 'freehand':
       return 'Drawing'
     case 'region': {

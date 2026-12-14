@@ -2,8 +2,10 @@ import { useMemo, useState } from 'react'
 import { Button } from '@/components/Button'
 import { TextInput } from '@/components/Field'
 import type { RegionRow } from '@/types/geo'
+import { KM_PER_MILE } from '../../../../content/hide-and-seek/rules'
 import { addMapMark, clearMapMarks, deleteMapMark, setHidingZone } from '../api'
-import type { HideAndSeekMapMarkRow, LngLat, MarkData, RegionSetKey } from '../types'
+import type { HideAndSeekGameSize, HideAndSeekMapMarkRow, LngLat, MarkData, RegionSetKey } from '../types'
+import { REGION_SETS_BY_SIZE } from '../types'
 import { describeMark, distanceKm, formatDistance, latitudeLine, longitudeLine } from './geometry'
 import { HideAndSeekMap, type AskPoint, type MapZone } from './HideAndSeekMap'
 import { getCurrentLngLat } from './location'
@@ -21,17 +23,18 @@ const TOOLS: { id: Tool; label: string; hint: string }[] = [
   { id: 'pen', label: 'Pen', hint: 'Drag to draw. Pinch with two fingers to zoom.' },
 ]
 
-const REGION_SET_LABELS: Record<RegionSetKey, string> = { neighborhoods: 'Neighborhoods', districts: 'Districts' }
+const REGION_SET_LABELS: Record<RegionSetKey, string> = { neighborhoods: 'Neighborhoods', districts: 'Districts', counties: 'Counties', cities: 'Cities' }
 const OVERLAY_STORAGE_KEY = 'hide-and-seek-overlays'
+const NO_OVERLAYS: Record<RegionSetKey, boolean> = { neighborhoods: false, districts: false, counties: false, cities: false }
 
 function loadOverlays(): Record<RegionSetKey, boolean> {
   try {
     const raw = localStorage.getItem(OVERLAY_STORAGE_KEY)
-    if (raw) return { neighborhoods: false, districts: false, ...JSON.parse(raw) }
+    if (raw) return { ...NO_OVERLAYS, ...JSON.parse(raw) }
   } catch {
     // Storage blocked -- fall through to the default.
   }
-  return { neighborhoods: false, districts: false }
+  return NO_OVERLAYS
 }
 
 function saveOverlays(overlays: Record<RegionSetKey, boolean>) {
@@ -64,6 +67,8 @@ interface MapPanelProps {
   askPoints: AskPoint[]
   // Seekers during an active round; everyone else gets overlays + location only.
   editable: boolean
+  // The game's size -- picks where the map opens (SF vs Bay Area).
+  gameSize: HideAndSeekGameSize
   // Circles to draw (the hiders' zone for the hiders, no-ask circles for the seekers).
   zones: MapZone[]
   // The hiders' controls for placing their hiding zone; null for everyone else.
@@ -88,6 +93,7 @@ export function MapPanel({
   marks,
   askPoints,
   editable,
+  gameSize,
   zones,
   hidingZone,
   canMeasure,
@@ -102,8 +108,9 @@ export function MapPanel({
   const [ewShade, setEwShade] = useState<'east' | 'west'>('east')
   const [lineSide, setLineSide] = useState<'left' | 'right'>('left')
   const [circleShade, setCircleShade] = useState<'inside' | 'outside'>('outside')
-  const [radiusKm, setRadiusKm] = useState('1')
-  const [regionSet, setRegionSet] = useState<RegionSetKey>('neighborhoods')
+  const [radiusMiles, setRadiusMiles] = useState('0.5')
+  const regionSets = REGION_SETS_BY_SIZE[gameSize]
+  const [regionSet, setRegionSet] = useState<RegionSetKey>(regionSets[0])
   const [selectedRegionIds, setSelectedRegionIds] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [locating, setLocating] = useState(false)
@@ -119,7 +126,7 @@ export function MapPanel({
   const [measureA, setMeasureA] = useState<LngLat | null>(null)
   const [measureB, setMeasureB] = useState<LngLat | null>(null)
   const measureMode = measuring && canMeasure && !zoneMode
-  const radius = Number(radiusKm)
+  const radius = Number(radiusMiles)
   const radiusValid = radius > 0 && radius <= 50
 
   const draft = useMemo<MarkData | null>(() => {
@@ -132,7 +139,7 @@ export function MapPanel({
       case 'line':
         return point2 ? { kind: 'half_plane', data: { a: point, b: point2, side: lineSide } } : null
       case 'circle':
-        return radiusValid ? { kind: 'circle', data: { center: point, radius_km: radius, shade: circleShade } } : null
+        return radiusValid ? { kind: 'circle', data: { center: point, radius_km: radius * KM_PER_MILE, shade: circleShade } } : null
       default:
         return null
     }
@@ -333,6 +340,13 @@ export function MapPanel({
     })
   }
 
+  // The cross-out tool shows its region set only while it's in use; the Show
+  // toggles stay the player's own setting.
+  const visibleSets = useMemo(
+    () => regionSets.filter((set) => overlays[set] || (activeTool === 'region' && regionSet === set)),
+    [regionSets, overlays, activeTool, regionSet],
+  )
+
   const hint = TOOLS.find((t) => t.id === activeTool)?.hint
   const latestMark = marks[marks.length - 1]
 
@@ -340,7 +354,7 @@ export function MapPanel({
     <div className="min-w-0 space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-medium tracking-wide text-faint uppercase">Show</span>
-        {(['neighborhoods', 'districts'] as const).map((set) => (
+        {regionSets.map((set) => (
           <Pill key={set} active={overlays[set]} onClick={() => toggleOverlay(set)} color={REGION_SET_COLORS[set]}>
             {REGION_SET_LABELS[set]}
           </Pill>
@@ -385,7 +399,7 @@ export function MapPanel({
 
           {activeTool === 'region' && (
             <div className="flex flex-wrap gap-1.5">
-              {(['neighborhoods', 'districts'] as const).map((set) => (
+              {regionSets.map((set) => (
                 <Pill
                   key={set}
                   active={regionSet === set}
@@ -462,15 +476,15 @@ export function MapPanel({
             <div className="flex flex-wrap items-center gap-1.5">
               <TextInput
                 type="number"
-                min={0.1}
+                min={0.05}
                 max={50}
-                step={0.1}
-                value={radiusKm}
-                onChange={(e) => setRadiusKm(e.target.value)}
+                step={0.05}
+                value={radiusMiles}
+                onChange={(e) => setRadiusMiles(e.target.value)}
                 className="w-20 py-1.5"
-                aria-label="Radius in km"
+                aria-label="Radius in miles"
               />
-              <span className="text-xs text-muted">km · Rule out:</span>
+              <span className="text-xs text-muted">mi · Rule out:</span>
               <Pill active={circleShade === 'inside'} onClick={() => setCircleShade('inside')}>Inside</Pill>
               <Pill active={circleShade === 'outside'} onClick={() => setCircleShade('outside')}>Outside</Pill>
             </div>
@@ -588,12 +602,9 @@ export function MapPanel({
       {error && <p className="text-xs text-danger">{error}</p>}
 
       <HideAndSeekMap
-        neighborhoods={regions.neighborhoods}
-        districts={regions.districts}
-        // The cross-out tool shows its region set only while it's in use;
-        // the Show toggles stay the player's own setting.
-        showNeighborhoods={overlays.neighborhoods || (activeTool === 'region' && regionSet === 'neighborhoods')}
-        showDistricts={overlays.districts || (activeTool === 'region' && regionSet === 'districts')}
+        regions={regions}
+        visibleSets={visibleSets}
+        gameSize={gameSize}
         marks={marks}
         selectedRegionIds={activeTool === 'region' ? selectedRegionIds : undefined}
         draft={zoneDraft ?? measureDraft ?? draft}

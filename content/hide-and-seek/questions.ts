@@ -19,17 +19,22 @@
 // the photo itself goes in the group chat. Leave it off for a free-text
 // answer (e.g. Tentacles, where the answer is a place).
 //
-// GAME SIZE: the game has two sizes, small and large. `sizes` lists which
-// sizes offer the question; leave it off to offer it in both. Questions that
-// only make sense over a bigger area (Tentacles, most photos) are
-// `sizes: LARGE_ONLY`.
+// GAME SIZE: a small game is played inside San Francisco (about 7 mi
+// across); a large game covers the Bay Area, getting around by BART and
+// Caltrain. `sizes` lists which sizes offer the question; leave it off to
+// offer it in both. The large game gets everything the small game has, plus
+// the questions that only split an area that big (`sizes: LARGE_ONLY`): the
+// 10 mi Thermometer, 10 and 25 mi Radars, the 15 mi Tentacles and four
+// photos. The one swap is the area matching: a small game asks about SF
+// neighborhoods and supervisor districts (`sizes: SMALL_ONLY`), a large game
+// about Bay Area counties and cities -- each matching the map's overlays for
+// that size (REGION_SETS_BY_SIZE in src/games/hide-and-seek/types.ts).
 //
-// SF ONLY: the game is played inside San Francisco (about 7 mi across), so
-// the card questions that can't split the city are left out -- the state /
-// county / city / borough matching and border measuring (the San Francisco
-// group's neighborhood and district matching replaces them), landmass, the
-// 10 mi Thermometer, and Radars of 10 mi and up. Transit uses Caltrain and
-// Muni Metro in place of the cards' high speed train line and rail station.
+// Left out entirely: state / borough matching, border measuring, landmass,
+// and Radars over 25 mi. Transit uses Caltrain and Muni Metro in place of the
+// cards' high speed train line and rail station.
+//
+// UNITS: every distance is in miles (or feet), never km.
 //
 // `minutes` is how long the hiders have to answer, shown as text only -- the
 // app doesn't time it.
@@ -64,13 +69,14 @@ export interface HideAndSeekQuestion {
   input?: { label: string; placeholder: string; maxLength: number }
 }
 
+const SMALL_ONLY: HideAndSeekGameSize[] = ['small']
 const LARGE_ONLY: HideAndSeekGameSize[] = ['large']
 
 const MATCHING = { category: 'Matching', cost: { draw: 3, keep: 1 }, minutes: 5, answers: ['Yes', 'No'] }
 const MEASURING = { category: 'Measuring', cost: { draw: 3, keep: 1 }, minutes: 5, answers: ['Closer', 'Further'] }
 const THERMOMETER = { category: 'Thermometer', cost: { draw: 2, keep: 1 }, minutes: 5, answers: ['Hotter', 'Colder'] }
 const RADAR = { category: 'Radar', cost: { draw: 2, keep: 1 }, minutes: 5, answers: ['Yes', 'No'] }
-const TENTACLES = { category: 'Tentacles', cost: { draw: 4, keep: 2 }, minutes: 5, sizes: LARGE_ONLY }
+const TENTACLES = { category: 'Tentacles', cost: { draw: 4, keep: 2 }, minutes: 5 }
 const PHOTO = { category: 'Photo', cost: { draw: 1, keep: 1 }, minutes: 10, answers: ['Photo sent'] }
 
 const SEND_IN_CHAT = 'The hiders send it in the group chat, then tap "Photo sent" here.'
@@ -87,24 +93,33 @@ function thermometer(id: string, distance: string, sizes?: HideAndSeekGameSize[]
   return {
     ...THERMOMETER,
     id: `thermometer-${id}`,
-    label: shortDistance(distance),
+    label: distance,
     prompt: `I just traveled at least ${distance}. Am I hotter or colder?`,
     description: 'Hotter = the seekers are now closer to the hiders than where they started.',
     ...(sizes && { sizes }),
   }
 }
 
-function radar(id: string, distance: string): HideAndSeekQuestion {
-  return { ...RADAR, id: `radar-${id}`, label: shortDistance(distance), prompt: `Are you within ${distance} of me?` }
+function radar(id: string, distance: string, sizes?: HideAndSeekGameSize[]): HideAndSeekQuestion {
+  return { ...RADAR, id: `radar-${id}`, label: distance, prompt: `Are you within ${distance} of me?`, ...(sizes && { sizes }) }
 }
 
-function tentacles(id: string, places: string, distance: string): HideAndSeekQuestion {
+function tentacles(
+  id: string,
+  places: string,
+  distance: string,
+  sizes?: HideAndSeekGameSize[],
+  note?: string,
+): HideAndSeekQuestion {
   return {
     ...TENTACLES,
     id: `tentacles-${id}`,
-    label: sentenceCase(places),
+    label: `${sentenceCase(places)} (${distance})`,
     prompt: `Of all the ${places} within ${distance} of me, which are you closest to?`,
-    description: 'If the hiders are not within that distance of the seekers, they answer "None".',
+    description: [note, 'If the hiders are not within that distance of the seekers, they answer "None".']
+      .filter(Boolean)
+      .join(' '),
+    ...(sizes && { sizes }),
   }
 }
 
@@ -126,11 +141,6 @@ function group(name: string, questions: HideAndSeekQuestion[]): HideAndSeekQuest
 
 function sentenceCase(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
-}
-
-// "0.5 mi (805 m)" -> "0.5 mi"
-function shortDistance(distance: string): string {
-  return distance.replace(/\s*\(.*\)$/, '')
 }
 
 export const HIDE_AND_SEEK_QUESTIONS: HideAndSeekQuestion[] = [
@@ -158,7 +168,8 @@ export const HIDE_AND_SEEK_QUESTIONS: HideAndSeekQuestion[] = [
     matching('library', 'library'),
     matching('foreign-consulate', 'foreign consulate'),
   ]),
-  // SF-specific additions (not on the cards), using the map's region layers.
+  // Additions (not on the cards), using the map's region layers: SF's in a
+  // small game, the Bay Area's in a large one.
   ...group('San Francisco', [
     {
       ...MATCHING,
@@ -166,6 +177,7 @@ export const HIDE_AND_SEEK_QUESTIONS: HideAndSeekQuestion[] = [
       label: 'Neighborhood',
       prompt: 'Are you in the same neighborhood as me?',
       description: 'Uses the SF Planning neighborhood boundaries (toggle "Neighborhoods" on the map).',
+      sizes: SMALL_ONLY,
     },
     {
       ...MATCHING,
@@ -173,6 +185,26 @@ export const HIDE_AND_SEEK_QUESTIONS: HideAndSeekQuestion[] = [
       label: 'Supervisor district',
       prompt: 'Are you in the same supervisor district as me?',
       description: 'Uses the 11 SF supervisor districts (toggle "Districts" on the map).',
+      sizes: SMALL_ONLY,
+    },
+  ]),
+  ...group('Bay Area', [
+    {
+      ...MATCHING,
+      id: 'matching-county',
+      label: 'County',
+      prompt: 'Are you in the same county as me?',
+      description: 'Uses the nine Bay Area counties (toggle "Counties" on the map).',
+      sizes: LARGE_ONLY,
+    },
+    {
+      ...MATCHING,
+      id: 'matching-city',
+      label: 'City or town',
+      prompt: 'Are you in the same city or town as me?',
+      description:
+        'Uses the Bay Area\'s incorporated cities and towns (toggle "Cities" on the map). Unincorporated land is not in any city, so the answer there is "No".',
+      sizes: LARGE_ONLY,
     },
   ]),
 
@@ -204,15 +236,18 @@ export const HIDE_AND_SEEK_QUESTIONS: HideAndSeekQuestion[] = [
   ]),
 
   // Thermometer
-  thermometer('half-mile', '0.5 mi (805 m)'),
-  thermometer('3mi', '3 mi (4.8 km)'),
+  thermometer('half-mile', '0.5 mi'),
+  thermometer('3mi', '3 mi'),
+  thermometer('10mi', '10 mi', LARGE_ONLY),
 
   // Radar
-  radar('quarter-mile', '0.25 mi (402 m)'),
-  radar('half-mile', '0.5 mi (805 m)'),
-  radar('1mi', '1 mi (1.6 km)'),
-  radar('3mi', '3 mi (4.8 km)'),
-  radar('5mi', '5 mi (8 km)'),
+  radar('quarter-mile', '0.25 mi'),
+  radar('half-mile', '0.5 mi'),
+  radar('1mi', '1 mi'),
+  radar('3mi', '3 mi'),
+  radar('5mi', '5 mi'),
+  radar('10mi', '10 mi', LARGE_ONLY),
+  radar('25mi', '25 mi', LARGE_ONLY),
   {
     ...RADAR,
     id: 'radar-choose',
@@ -222,11 +257,17 @@ export const HIDE_AND_SEEK_QUESTIONS: HideAndSeekQuestion[] = [
     input: { label: 'Distance', placeholder: 'e.g. 2 mi', maxLength: 30 },
   },
 
-  // Tentacles -- large games only
-  tentacles('museums', 'museums', '1 mi (1.6 km)'),
-  tentacles('libraries', 'libraries', '1 mi (1.6 km)'),
-  tentacles('movie-theatres', 'movie theatres', '1 mi (1.6 km)'),
-  tentacles('hospitals', 'hospitals', '1 mi (1.6 km)'),
+  // Tentacles -- 1 mi in both sizes
+  tentacles('museums', 'museums', '1 mi'),
+  tentacles('libraries', 'libraries', '1 mi'),
+  tentacles('movie-theatres', 'movie theatres', '1 mi'),
+  tentacles('hospitals', 'hospitals', '1 mi'),
+
+  // Tentacles -- 15 mi, large games only
+  tentacles('metro-lines', 'metro lines', '15 mi', LARGE_ONLY, 'Metro lines are BART, Caltrain and Muni Metro lines.'),
+  tentacles('zoos', 'zoos', '15 mi', LARGE_ONLY),
+  tentacles('aquariums', 'aquariums', '15 mi', LARGE_ONLY),
+  tentacles('amusement-parks', 'amusement parks', '15 mi', LARGE_ONLY),
 
   // Photo -- both sizes
   photo('tree', 'a tree', 'Must include the entire tree.'),
@@ -250,13 +291,11 @@ export const HIDE_AND_SEEK_QUESTIONS: HideAndSeekQuestion[] = [
     label: 'Building from a station',
   },
 
-  // Photo -- large games only
   {
     ...photo(
       'tallest-building-from-station',
       'the tallest building visible from a station',
       'Tallest from your perspective / sightline. Must stand directly outside a transit station entrance (with multiple entrances, you may choose). Must include the roof and both sides, with the top of the building in the top third of the frame.',
-      LARGE_ONLY,
     ),
     label: 'Tallest building from a station',
   },
@@ -265,36 +304,61 @@ export const HIDE_AND_SEEK_QUESTIONS: HideAndSeekQuestion[] = [
       'trace-nearest-street',
       'the nearest street or path, traced',
       'The street / path must be visible on a mapping app. Trace intersection to intersection.',
-      LARGE_ONLY,
     ),
     label: 'Nearest street, traced',
   },
-  photo('two-buildings', 'two buildings', "Must include a 5'x5' section with three distinct elements.", LARGE_ONLY),
+  photo('two-buildings', 'two buildings', "Must include a 5'x5' section with three distinct elements."),
   photo(
     'restaurant-interior',
     'a restaurant interior',
     'No zoom. Must take the photo from outside, through a window.',
-    LARGE_ONLY,
   ),
-  photo('train-platform', 'a train platform', "Must include a 5'x5' section with three distinct elements.", LARGE_ONLY),
+  photo('train-platform', 'a train platform', "Must include a 5'x5' section with three distinct elements."),
   photo(
     'park',
     'a park',
     "No zoom, phone perpendicular to the ground. Must stand 5' away from any obstruction.",
-    LARGE_ONLY,
   ),
   photo(
     'grocery-aisle',
     'a grocery store aisle',
     'No zoom. Stand at the end of the aisle and shoot directly down it.',
-    LARGE_ONLY,
   ),
   photo(
     'place-of-worship',
     'a place of worship',
     "Must include a 5'x5' section with three distinct elements.",
-    LARGE_ONLY,
   ),
+
+  // Photo -- large games only
+  {
+    ...photo(
+      'streets-traced',
+      'half a mile of streets, traced',
+      'Must be continuous, include 5 turns, and never double back. Send it oriented north-south. The streets must appear on a mapping app.',
+      LARGE_ONLY,
+    ),
+    label: '0.5 mi of streets, traced',
+  },
+  {
+    ...photo(
+      'tallest-mountain-from-station',
+      'the tallest mountain visible from a station',
+      'Tallest from your perspective / sightline. Must be 3x zoom. The top of the mountain must be in the top third of the frame.',
+      LARGE_ONLY,
+    ),
+    label: 'Tallest mountain from a station',
+  },
+  {
+    ...photo(
+      'biggest-body-of-water',
+      'the biggest body of water in your zone',
+      'Max 3x zoom. Must include either both sides of the water or the horizon.',
+      LARGE_ONLY,
+    ),
+    label: 'Biggest body of water in your zone',
+  },
+  photo('five-buildings', 'five buildings', 'Must include the bottom, and up to four stories.', LARGE_ONLY),
 ]
 
 /**
@@ -306,7 +370,7 @@ export const CATEGORY_PROMPTS: Record<string, string> = {
   Measuring: 'Compared to me, are you closer to or further from ___?',
   Thermometer: 'I just traveled at least ___. Am I hotter or colder?',
   Radar: 'Are you within ___ of me?',
-  Tentacles: 'Of all the ___ within 1 mi of me, which are you closest to?',
+  Tentacles: 'Of all the ___ within ___ of me, which are you closest to?',
   Photo: 'Send a photo of ___.',
 }
 

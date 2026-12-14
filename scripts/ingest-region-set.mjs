@@ -26,6 +26,10 @@
 //   --clear-games                 also emit `delete from games;` -- only safe
 //                                 pre-launch, when replacing a region set real
 //                                 games already point at.
+//   --simplify-tolerance 0.0001   turf.simplify tolerance, in degrees.
+//   --coordinate-decimals 5       round stored coordinates (5 decimals is about
+//                                 1 m) to shrink the migration and the payload
+//                                 every map download pays for.
 
 import { writeFileSync } from 'node:fs'
 import * as turf from '@turf/turf'
@@ -42,6 +46,13 @@ function slugify(name) {
     .replace(/(^-|-$)/g, '')
 }
 
+// Rounds every coordinate in a (Multi)Polygon to `decimals` places.
+function roundCoordinates(geometry, decimals) {
+  const factor = 10 ** decimals
+  const round = (value) => (Array.isArray(value) ? value.map(round) : Math.round(value * factor) / factor)
+  return { ...geometry, coordinates: round(geometry.coordinates) }
+}
+
 function sqlString(value) {
   return `'${String(value).replace(/'/g, "''")}'`
 }
@@ -56,6 +67,7 @@ async function main() {
   const output = arg('output')
   const nameFormat = arg('name-format', '{}')
   const clearGames = process.argv.includes('--clear-games')
+  const coordinateDecimals = arg('coordinate-decimals')
 
   if (!regionSetSlug || !regionSetName || !source || !geojsonUrl || !nameProperty || !output) {
     console.error(
@@ -80,7 +92,10 @@ async function main() {
     return {
       slug: slugify(name),
       name,
-      geometry: simplified.geometry,
+      geometry:
+        coordinateDecimals === undefined
+          ? simplified.geometry
+          : roundCoordinates(simplified.geometry, Number(coordinateDecimals)),
       rawFeature: f,
       centroidLng: centroid[0],
       centroidLat: centroid[1],

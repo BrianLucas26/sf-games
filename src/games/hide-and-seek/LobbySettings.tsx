@@ -86,8 +86,8 @@ export function LobbySettings({ gameId }: { gameId: string }) {
           value={settings.game_size}
           onChange={(e) => save({ ...settings, game_size: e.target.value as HideAndSeekSettings['game_size'] })}
         >
-          <option value="small">Small (shorter game, 0.25 mi hiding zone)</option>
-          <option value="large">Large (longer game, 0.5 mi hiding zone)</option>
+          <option value="small">Small (San Francisco, 0.5 mi hiding zone)</option>
+          <option value="large">Large (Bay Area by BART and Caltrain, 1 mi hiding zone)</option>
         </Select>
       </Field>
 
