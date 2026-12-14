@@ -37,8 +37,8 @@ export function formatSized(text: string, size: HideAndSeekGameSize): string {
 
 /** Radius of the hiders' zone before any card changes it. */
 export const HIDING_ZONE_RADIUS_MILES: Record<HideAndSeekGameSize, number> = {
-  small: 0.25,
-  large: 0.5,
+  small: 0.5,
+  large: 1,
 }
 
 export const KM_PER_MILE = 1.609344

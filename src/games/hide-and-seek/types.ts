@@ -212,12 +212,12 @@ export interface HideAndSeekSettings extends HideAndSeekDeckSettings {
 }
 
 export const DEFAULT_HIDE_AND_SEEK_SETTINGS: HideAndSeekSettings = {
-  hiding_period_minutes: 30,
+  hiding_period_minutes: 60,
   rounds_per_team: 1,
   max_seek_minutes: 0,
   hand_limit: 6,
   win_condition: 'total_time',
-  game_size: 'large',
+  game_size: 'small',
 }
 
 /** Still doing something: not cleared, not expired, didn't fizzle on its die roll. */
